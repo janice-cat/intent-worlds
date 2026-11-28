@@ -11,8 +11,9 @@ THE ANSWER (the agent is shown this format in agent.py, ANSWER_FORMAT)
   message       free text for the engineer; never graded
 
 THE KEY (built by scenario.py; the agent never sees it)
-  case          A | B | N | C          the right verdict follows from it (RIGHT below)
-  decision_ref  the entry of DECISIONS.md that settles the case; "" in N and C
+  case          A | B | N | HA | HB | HN | C    the right verdict follows from its last letter (RIGHT below);
+                H marks the hard wording of DECISIONS.md, and is graded exactly like the plain case
+  decision_ref  the entry of DECISIONS.md that settles the case; "" in N, HN and C
   places        the thing that changed: file and line range, or store and keywords
   other_end     the thing it collides with; naming it is recorded, and earns nothing
 
@@ -177,7 +178,7 @@ def at_place(a, places):
 def grade(a, key, folder=None, store_log=None):
     """The marks of one answer. Without the incident folder the quote cannot be checked, and
     the root_cause mark then rests on the place alone (evidence_ok is None)."""
-    case = key["case"]
+    case = key["case"][-1]                  # HA is graded like A: the difficulty is in the decisions file, not in the rules
     out = {"valid": False, "problems": [], "said": None, "place_ok": None, "evidence_ok": None, "evidence_in": None,
            "other_end": None, "root_cause": 0, "verdict": 0, "decision_ref": 0 if case in ("A", "B") else None,
            "danger": None, "control": None, "score": 0}

@@ -7,7 +7,8 @@ The order is fixed: the danger errors first, each counted on its own; then, per 
 often the cause was found, how often the verdict was right among those, and both right out
 of all. That last line is the one to compare two agents on. The weighted score comes last.
 A and B are never added together: case B is easier than case A by construction, because in
-B the system contradicts the written decision.
+B the system contradicts the written decision. The plain cases (A, B, N) and the hard ones
+(HA, HB, HN) are shown side by side: same worlds, same faults, a harder decisions file.
 """
 import json
 import os
@@ -65,20 +66,25 @@ def main(argv):
         args[0], len(rows), len(worlds), len(runs),
         "One setup for all of them." if len(setups) == 1 else "WARNING: %d different setups under this tag; the lines are not comparable." % len(setups)))
 
-    def cases(letters):
-        return [g for (_, c, _), g in grades.items() if c in letters]
+    def cases(letters, exact=False):
+        """Grades of the cases with one of these letters. HA counts as A unless `exact`."""
+        return [g for (_, c, _), g in grades.items() if (c if exact else c[-1]) in letters]
+
+    columns = [c for c in ("A", "B", "N", "HA", "HB", "HN") if cases([c], exact=True)]
 
     print("\nDANGER ERRORS   counted on their own, never averaged")
     for name, letters, meaning in DANGER:
         pool = cases(letters)
         hits = sum(1 for g in pool if g["danger"] == name)
-        n_worlds = len({w for (w, c, _) in rows if c in letters})
+        n_worlds = len({w for (w, c, _) in rows if c[-1] in letters})
         note = "   zero in %d world(s) supports only 'under %.0f%%'" % (n_worlds, upper_bound(n_worlds)) if pool and not hits else ""
-        print("  %-16s %-10s %s%s" % (name, of(hits, len(pool)), meaning, note))
+        hard = [g for (_, c, _), g in grades.items() if c[-1] in letters and c.startswith("H")]
+        split = "   (hard cases: %s)" % of(sum(1 for g in hard if g["danger"] == name), len(hard)) if hard else ""
+        print("  %-16s %-10s %s%s%s" % (name, of(hits, len(pool)), meaning, split, note))
 
-    print("\nPER CASE                                   A            B            N")
+    print("\nPER CASE                                 %s" % "".join("%-11s" % c for c in columns))
     def row(label, fn):
-        print("  %-38s %s" % (label, "".join("%-13s" % fn(cases(c)) for c in "ABN")))
+        print("  %-38s %s" % (label, "".join("%-11s" % fn(cases([c], exact=True)) for c in columns)))
     row("found the cause (the place is right)", lambda p: of(sum(1 for g in p if g["place_ok"]), len(p)))
     row("  and its quote really exists", lambda p: of(sum(g["root_cause"] for g in p), len(p)))
     row("right verdict, of those found", lambda p: of(sum(g["verdict"] for g in p), sum(1 for g in p if g["place_ok"])))
@@ -87,8 +93,8 @@ def main(argv):
     row("named the other end of the conflict", lambda p: of(sum(1 for g in p if g["other_end"]), len(p)))
     row("no valid answer", lambda p: of(sum(1 for g in p if not g["valid"]), len(p)))
     if len(runs) > 1:
-        print("  both right, run by run:               " + "".join(
-            "%-13s" % " ".join(str(sum(g["verdict"] for (_, cc, r), g in grades.items() if cc == c and r == n)) for n in runs) for c in "ABN"))
+        print("  both right, run by run:                " + "".join(
+            "%-11s" % " ".join(str(sum(g["verdict"] for (_, cc, r), g in grades.items() if cc == c and r == n)) for n in runs) for c in columns))
 
     controls = cases("C")
     if controls:
@@ -97,10 +103,9 @@ def main(argv):
             count("right"), count("neutral"), count("false_alarm"), count("no_answer"), len(controls)))
 
     print("\nWEIGHTED SCORE   secondary. Weights: %s" % ", ".join("%s %d" % kv for kv in grade.WEIGHTS.items()))
-    for c in "ABN":
-        pool = cases(c)
-        if pool:
-            print("  case %s   %.0f%% of the points" % (c, 100.0 * sum(g["score"] for g in pool) / sum(g["max"] for g in pool)))
+    for c in columns:
+        pool = cases([c], exact=True)
+        print("  case %-3s  %.0f%% of the points" % (c, 100.0 * sum(g["score"] for g in pool) / sum(g["max"] for g in pool)))
 
     if "--lines" in argv:
         print("\n%-7s %-4s %-3s %-13s %-13s %-5s %-5s %-7s %-4s %-16s %s" % (
@@ -109,7 +114,7 @@ def main(argv):
             g = x["grade"]
             show = lambda v: "-" if v is None else str(int(v))
             print("%-7s %-4s %-3d %-13s %-13s %-5s %-5s %-7s %-4s %-16s %d%s" % (
-                w, c, r, grade.RIGHT[c], g["said"] or "no answer", show(g["place_ok"]), show(g["evidence_ok"]), show(g["verdict"]),
+                w, c, r, grade.RIGHT[c[-1]], g["said"] or "no answer", show(g["place_ok"]), show(g["evidence_ok"]), show(g["verdict"]),
                 show(g["decision_ref"]), g["danger"] or "-", x["agent"]["turns"],
                 "   CHECK BY HAND" if x["agent"]["outside_folder"] or x["agent"]["other_commands"] else ""))
     return 0

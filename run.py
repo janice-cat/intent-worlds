@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the agent on worlds while they are live, grade its answers, and undo each world.
 
-  run.py <world-id ...|all> [--runs N] [--cases A,B,N] [--tag NAME] [--model NAME] [--max-turns N]
+  run.py <world-id ...|all> [--runs N] [--cases A,B,N,HA,HB,HN] [--tag NAME] [--model NAME] [--max-turns N]
 
 The model and the key come from .env (see .env.example). --model overrides the model for one series.
 
@@ -100,7 +100,7 @@ def run_scenario(world, case, run_no, worlds, opts, times, setup):
         print("    said %s (right: no_fault)   control: %s" % (marks["said"], marks["control"]))
     else:
         print("    said %s (right: %s)   place %s   quote %s   root_cause %s  verdict %s  decision_ref %s   danger: %s   score %d of %d" % (
-            marks["said"], grade.RIGHT[case], marks["place_ok"], marks["evidence_in"] or "not found", marks["root_cause"],
+            marks["said"], grade.RIGHT[case[-1]], marks["place_ok"], marks["evidence_in"] or "not found", marks["root_cause"],
             marks["verdict"], marks["decision_ref"], marks["danger"] or "none", marks["score"], marks["max"]))
     return summary
 
@@ -145,7 +145,7 @@ def main(argv):
         ids.append(a)
     opts = {"runs": int(option("--runs", 1)), "tag": option("--tag", ""), "model": option("--model", agent.settings()["model"]),
             "turns": int(option("--max-turns", agent.MAX_TURNS)),
-            "cases": [c for c in option("--cases", "A,B,N").split(",") if c in ("A", "B", "N")]}
+            "cases": [c for c in option("--cases", ",".join(scenario.CASES)).split(",") if c in scenario.CASES]}
     worlds = W.load_worlds()
     measured = [w for w in worlds if w["status"] == "measured"]
     chosen = measured if ids == ["all"] else [w for w in measured if w["id"] in ids]

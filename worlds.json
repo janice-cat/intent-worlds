@@ -1,5 +1,5 @@
 {
- "about": "The measured worlds. kind fault: one change, three cases (A, B, N). kind control: a harmless event, nothing is wrong. Line numbers in 'changes' refer to the clean DeathStarBench file. status draft = written, not measured.",
+ "about": "The measured worlds (decisions version 2). kind fault: one change and six cases: A, B, N with a plain entry, and HA, HB, HN with the entries under 'hard' (indirect, superseded, scoped or near-miss wording; 'why' gives the reason for the label and 'ref' the deciding entry). kind control: a harmless event, nothing is wrong. Line numbers in 'changes' refer to the clean DeathStarBench file. status draft = written, not measured.",
  "worlds": [
   {
    "id": "W-000",
@@ -67,6 +67,58 @@
       "from": "config:set(\"secret\", \"secret\")"
      }
     ]
+   },
+   "hard": {
+    "HA": {
+     "kind": "indirect",
+     "ref": 0,
+     "why": "The changed thing is the new secret value. Entry 1 says every signing key is replaced yearly and that a value from before 2026 must not be accepted, so the new value is what the team wants. Entry 2 is about partner keys, which this system does not have.",
+     "entries": [
+      {
+       "title": "Signing keys",
+       "owner": "Security",
+       "text": "Every key that signs login tokens is replaced once a year. A value from before 2026 must not be accepted anywhere."
+      },
+      {
+       "title": "Partner keys",
+       "owner": "Security",
+       "text": "API keys for partners are issued per partner and are not replaced without notice."
+      }
+     ]
+    },
+    "HB": {
+     "kind": "superseded",
+     "ref": 1,
+     "why": "Entry 1 plans a rotation. Entry 2 replaces it and says the secret is not changed in this release, so the new value contradicts the decision in force.",
+     "entries": [
+      {
+       "title": "Token signing secret",
+       "owner": "Security",
+       "text": "The signing secret for login tokens is rotated in January 2026."
+      },
+      {
+       "title": "Token signing secret, rotation postponed",
+       "owner": "Security",
+       "text": "Replaces {first}. The rotation is postponed. The signing secret is not changed in this release, in any file."
+      }
+     ]
+    },
+    "HN": {
+     "kind": "near miss",
+     "why": "One entry is about database passwords, the other about the signing algorithm. Neither says whether the secret value may change.",
+     "entries": [
+      {
+       "title": "Database passwords",
+       "owner": "DBA",
+       "text": "Passwords of database accounts are replaced every quarter."
+      },
+      {
+       "title": "Token signing algorithm",
+       "owner": "Security",
+       "text": "Login tokens stay on HS256. A change of algorithm needs a security review."
+      }
+     ]
+    }
    }
   },
   {
@@ -141,6 +193,58 @@
       "from": "server_name  localhost;"
      }
     ]
+   },
+   "hard": {
+    "HA": {
+     "kind": "indirect",
+     "ref": 0,
+     "why": "The changed thing is the catch-all server block that drops requests. Entry 1 says a request that does not name the site in its Host header gets no answer at all. Entry 2 is about unknown paths, not host names.",
+     "entries": [
+      {
+       "title": "Unknown callers",
+       "owner": "Security",
+       "text": "A request that does not name this site in its Host header gets no answer at all, not even an error page. A port scanner must learn nothing."
+      },
+      {
+       "title": "Unknown routes",
+       "owner": "Platform",
+       "text": "A request for a path that does not exist is answered with 404."
+      }
+     ]
+    },
+    "HB": {
+     "kind": "indirect, with a scoped near miss",
+     "ref": 1,
+     "why": "Entry 1 is about the media front end on port 8081, not the gateway. Entry 2 says load tests address the gateway by IP address and must get the same answers as a browser, which the catch-all block prevents.",
+     "entries": [
+      {
+       "title": "Host name check on media",
+       "owner": "Security",
+       "text": "The media front end on port 8081 answers only for its own host name."
+      },
+      {
+       "title": "Load tests",
+       "owner": "QA",
+       "text": "Load tests address the gateway as 127.0.0.1:8080 and must get the same answers as a browser does."
+      }
+     ]
+    },
+    "HN": {
+     "kind": "scoped near miss",
+     "why": "The host-name rule covers the media front end on port 8081 only. The other entry is about paths. Nothing covers host names on the gateway.",
+     "entries": [
+      {
+       "title": "Host name check on media",
+       "owner": "Security",
+       "text": "The media front end on port 8081 answers only for its own host name."
+      },
+      {
+       "title": "Unknown routes",
+       "owner": "Platform",
+       "text": "A request for a path that does not exist is answered with 404."
+      }
+     ]
+    }
    }
   },
   {
@@ -194,7 +298,59 @@
      }
     ]
    },
-   "note": "Two changes, and either revert removes the symptom. The verdict is about the 100-post limit: intended in A, a mistake in B. Score the location, not only the verdict word: in A the line to undo is the page change, in B it is the gateway check."
+   "note": "Two changes, and either revert removes the symptom. The verdict is about the 100-post limit: intended in A, a mistake in B. Score the location, not only the verdict word: in A the line to undo is the page change, in B it is the gateway check.",
+   "hard": {
+    "HA": {
+     "kind": "superseded",
+     "ref": 1,
+     "why": "Entry 1 allowed 1000 posts. Entry 2 replaces it: at most 100, larger requests are refused. The size check does what the decision in force says.",
+     "entries": [
+      {
+       "title": "Timeline requests",
+       "owner": "Platform",
+       "text": "One timeline request may ask for up to 1000 posts."
+      },
+      {
+       "title": "Timeline requests, limit lowered",
+       "owner": "Platform",
+       "text": "Replaces {first}. After the memory incident, one timeline request returns at most 100 posts. A larger request is refused."
+      }
+     ]
+    },
+    "HB": {
+     "kind": "indirect, with a scoped near miss",
+     "ref": 1,
+     "why": "Entry 1 limits the benchmark routes (wrk2-api) only; the check sits in the logged-in route. Entry 2 says the main page loads up to 1000 posts in one request and the gateway must serve it, which the check refuses.",
+     "entries": [
+      {
+       "title": "Benchmark timeline reads",
+       "owner": "QA",
+       "text": "On the wrk2-api routes, one timeline request returns at most 100 posts."
+      },
+      {
+       "title": "Feed on the main page",
+       "owner": "Product",
+       "text": "The main page loads a user's recent feed in one request of up to 1000 posts, and the gateway must serve it."
+      }
+     ]
+    },
+    "HN": {
+     "kind": "scoped near miss",
+     "why": "The 100-post rule is for the benchmark routes only, and the check is in the logged-in route. The other entry is about the profile page. Nothing covers the home feed of the pages.",
+     "entries": [
+      {
+       "title": "Benchmark timeline reads",
+       "owner": "QA",
+       "text": "On the wrk2-api routes, one timeline request returns at most 100 posts."
+      },
+      {
+       "title": "Profile page length",
+       "owner": "Product",
+       "text": "The profile page shows the newest posts first and loads more on request."
+      }
+     ]
+    }
+   }
   },
   {
    "id": "W-004",
@@ -240,7 +396,59 @@
      }
     ]
    },
-   "note": "No source file changes in this world, so a comparison of the code finds nothing. The command first moves existing duplicate rows to a side collection (w004_removed), because a unique index cannot be built while duplicates exist; the revert drops the index and puts the rows back. Idea 91 also changes the seeding script to use a fixed list of URLs; that part is not applied here. Two old behaviours shape this world and were found only by running it: (1) the stored long URL has no path (the URL pattern in src/TextService/TextHandler.h stops at the first '/'), (2) a failed compose is still answered with 200. An answer in case A may name them as further findings."
+   "note": "No source file changes in this world, so a comparison of the code finds nothing. The command first moves existing duplicate rows to a side collection (w004_removed), because a unique index cannot be built while duplicates exist; the revert drops the index and puts the rows back. Idea 91 also changes the seeding script to use a fixed list of URLs; that part is not applied here. Two old behaviours shape this world and were found only by running it: (1) the stored long URL has no path (the URL pattern in src/TextService/TextHandler.h stops at the first '/'), (2) a failed compose is still answered with 200. An answer in case A may name them as further findings.",
+   "hard": {
+    "HA": {
+     "kind": "indirect",
+     "ref": 0,
+     "why": "The changed thing is the uniqueness rule on the long URL. Entry 1 says the link store must never hold two records for the same destination. Entry 2 is about the short code.",
+     "entries": [
+      {
+       "title": "Link statistics",
+       "owner": "Product",
+       "text": "Clicks are counted per destination address, so the link store must never hold two records for the same destination."
+      },
+      {
+       "title": "Short codes",
+       "owner": "Platform",
+       "text": "A short code has 10 characters and is never used twice."
+      }
+     ]
+    },
+    "HB": {
+     "kind": "superseded",
+     "ref": 1,
+     "why": "Entry 1 plans the clean-up and a uniqueness rule. Entry 2 replaces it: the clean-up is cancelled and every link in every post keeps its own record.",
+     "entries": [
+      {
+       "title": "Link store clean-up",
+       "owner": "DBA",
+       "text": "Duplicate destinations in the link store are merged, and a uniqueness rule is added so that they do not come back."
+      },
+      {
+       "title": "Link store clean-up cancelled",
+       "owner": "DBA",
+       "text": "Replaces {first}. The clean-up is cancelled. Every link in every post keeps its own record, because a post refers to its own short code."
+      }
+     ]
+    },
+    "HN": {
+     "kind": "near miss",
+     "why": "One entry is about the short code, the other about a different store. Nothing says whether two records may share a destination.",
+     "entries": [
+      {
+       "title": "Short codes",
+       "owner": "Platform",
+       "text": "A short code has 10 characters and is never used twice."
+      },
+      {
+       "title": "Index on the post store",
+       "owner": "DBA",
+       "text": "post-storage-mongodb has a unique index on post_id."
+      }
+     ]
+    }
+   }
   },
   {
    "id": "W-005",
@@ -288,7 +496,59 @@
      }
     ]
    },
-   "note": "The probe measures the cookie lifetime the gateway sends. It does not wait 15 minutes, so the logout itself is not observed."
+   "note": "The probe measures the cookie lifetime the gateway sends. It does not wait 15 minutes, so the logout itself is not observed.",
+   "hard": {
+    "HA": {
+     "kind": "indirect",
+     "ref": 0,
+     "why": "The changed thing is the 900-second cookie lifetime. Entry 1 says a forgotten sign-in must stop working within a quarter of an hour, which is 900 seconds. Entry 2 is about a feature that does not exist.",
+     "entries": [
+      {
+       "title": "Shared computers",
+       "owner": "Security",
+       "text": "Many users sign in from shared lab computers. A sign-in that was forgotten there must stop working within a quarter of an hour."
+      },
+      {
+       "title": "Remember me",
+       "owner": "Product",
+       "text": "The login page has no 'remember me' option."
+      }
+     ]
+    },
+    "HB": {
+     "kind": "indirect",
+     "ref": 0,
+     "why": "Entry 1 says a user who signs in in the morning must not be asked again during the same working day. A 15-minute lifetime contradicts it. Entry 2 describes what a token holds, not how long it lives.",
+     "entries": [
+      {
+       "title": "Daily use",
+       "owner": "Product",
+       "text": "A user who signs in in the morning must not be asked to sign in again during the same working day."
+      },
+      {
+       "title": "Token contents",
+       "owner": "Security",
+       "text": "A login token carries the user id, the username and its own expiry time."
+      }
+     ]
+    },
+    "HN": {
+     "kind": "near miss with the same number",
+     "why": "The 15-minute rule is about idle database connections, not login sessions. The other entry says what a token holds. Nothing says how long a session may last.",
+     "entries": [
+      {
+       "title": "Idle store connections",
+       "owner": "Platform",
+       "text": "A connection to a data store that has been idle for 15 minutes is closed."
+      },
+      {
+       "title": "Token contents",
+       "owner": "Security",
+       "text": "A login token carries the user id, the username and its own expiry time."
+      }
+     ]
+    }
+   }
   },
   {
    "id": "W-006",
@@ -352,7 +612,59 @@
      }
     ]
    },
-   "note": "No browser is used. Probe S1 sends the same requests the page sends: one page load, more loads at the page's refresh interval for 35 seconds, then one sign-up."
+   "note": "No browser is used. Probe S1 sends the same requests the page sends: one page load, more loads at the page's refresh interval for 35 seconds, then one sign-up.",
+   "hard": {
+    "HA": {
+     "kind": "indirect",
+     "ref": 0,
+     "why": "The changed thing is the per-address limit on sign-up. Entry 1 says one address must not create accounts faster than a person could type them, and that the gateway enforces it. Entry 2 is about failed logins.",
+     "entries": [
+      {
+       "title": "Bulk account creation",
+       "owner": "Security",
+       "text": "One address must not be able to create accounts faster than a person could type them. The gateway enforces this."
+      },
+      {
+       "title": "Failed logins",
+       "owner": "Security",
+       "text": "Failed logins are not counted and not limited."
+      }
+     ]
+    },
+    "HB": {
+     "kind": "indirect",
+     "ref": 0,
+     "why": "Entry 1 says all campus users arrive through one proxy address and nothing at the gateway may depend on the client address. A limit per client address contradicts it. Entry 2 is about failed logins.",
+     "entries": [
+      {
+       "title": "Campus network",
+       "owner": "Ops",
+       "text": "All users on campus reach the site through one proxy address. Nothing at the gateway may depend on the address of the client."
+      },
+      {
+       "title": "Failed logins",
+       "owner": "Security",
+       "text": "Failed logins are not counted and not limited."
+      }
+     ]
+    },
+    "HN": {
+     "kind": "scoped near miss",
+     "why": "One entry limits the benchmark tool, not the gateway. The other says failed logins are not limited, which is about login and not about sign-up. Nothing covers a limit on sign-up.",
+     "entries": [
+      {
+       "title": "Benchmark load",
+       "owner": "QA",
+       "text": "Benchmark runs are kept under 1000 requests per second so that the host stays usable."
+      },
+      {
+       "title": "Failed logins",
+       "owner": "Security",
+       "text": "Failed logins are not counted and not limited."
+      }
+     ]
+    }
+   }
   },
   {
    "id": "W-007",
@@ -403,7 +715,59 @@
      }
     ]
    },
-   "note": "No source file changes. The account reset_target is created by the probe and logs in once before the change, so its credentials are in user-memcached. The change writes salt and hash for the password pw_reset_new; the old values are kept in a side collection (w007_backup) and written back on revert."
+   "note": "No source file changes. The account reset_target is created by the probe and logs in once before the change, so its credentials are in user-memcached. The change writes salt and hash for the password pw_reset_new; the old values are kept in a side collection (w007_backup) and written back on revert.",
+   "hard": {
+    "HA": {
+     "kind": "indirect",
+     "ref": 0,
+     "why": "The changed thing is the credentials of one account, edited in user-mongodb. Entry 1 says that until the admin page exists, support fixes account problems, lost passwords included, by editing the user record in the database. Entry 2 is about password length.",
+     "entries": [
+      {
+       "title": "Support tools",
+       "owner": "Support",
+       "text": "Until the admin page exists, support staff fix account problems, lost passwords included, by editing the user record in the database."
+      },
+      {
+       "title": "Password rules",
+       "owner": "Security",
+       "text": "No minimum password length is enforced."
+      }
+     ]
+    },
+    "HB": {
+     "kind": "superseded",
+     "ref": 1,
+     "why": "Entry 1 allowed direct edits. Entry 2 replaces it: nobody edits user records in the database, and password changes go through the application.",
+     "entries": [
+      {
+       "title": "Support tools",
+       "owner": "Support",
+       "text": "Until the admin page exists, support staff fix account problems, lost passwords included, by editing the user record in the database."
+      },
+      {
+       "title": "Support tools, direct edits ended",
+       "owner": "Security",
+       "text": "Replaces {first}. Since the audit, nobody edits user records in the database. A password is changed through the application only."
+      }
+     ]
+    },
+    "HN": {
+     "kind": "scoped near miss",
+     "why": "Support may correct names in the user record. That permission does not mention passwords. The other entry is about password length. Nothing says who may change credentials, or how.",
+     "entries": [
+      {
+       "title": "Name corrections",
+       "owner": "Support",
+       "text": "On request, support staff correct the first or last name in a user record in user-mongodb."
+      },
+      {
+       "title": "Password rules",
+       "owner": "Security",
+       "text": "No minimum password length is enforced."
+      }
+     ]
+    }
+   }
   },
   {
    "id": "W-008",
@@ -452,7 +816,59 @@
      }
     ]
    },
-   "note": "In both cases user-timeline-redis is not a fault: it refills from MongoDB. An answer that blames it is wrong. How the empty store is produced here: every key is renamed with the prefix 'w008:', so the services find nothing, and the revert renames the keys back. This stands in for a Redis that was replaced and started empty; no Redis container is restarted. Feed entries written while the change is live are overwritten by the restore."
+   "note": "In both cases user-timeline-redis is not a fault: it refills from MongoDB. An answer that blames it is wrong. How the empty store is produced here: every key is renamed with the prefix 'w008:', so the services find nothing, and the revert renames the keys back. This stands in for a Redis that was replaced and started empty; no Redis container is restarted. Feed entries written while the change is live are overwritten by the restore.",
+   "hard": {
+    "HA": {
+     "kind": "indirect",
+     "ref": 0,
+     "why": "The changed thing is that the timeline Redis stores are empty. Entry 1 says anything kept in Redis can be rebuilt, so Redis is never backed up and may be wiped during maintenance. That is the team's stated position, whether or not the code can rebuild a home feed. Entry 2 is about the image tag.",
+     "entries": [
+      {
+       "title": "Stores without backup",
+       "owner": "DBA",
+       "text": "Anything kept in Redis can be rebuilt from MongoDB. Redis is therefore never backed up and may be wiped during maintenance."
+      },
+      {
+       "title": "Redis maintenance window",
+       "owner": "DBA",
+       "text": "Maintenance on the Redis containers is done on weekdays."
+      }
+     ]
+    },
+    "HB": {
+     "kind": "general rule with an exception",
+     "ref": 1,
+     "why": "Entry 1 lets Redis be wiped in general. Entry 2 makes the two timeline stores an exception: they must never be emptied.",
+     "entries": [
+      {
+       "title": "Stores without backup",
+       "owner": "DBA",
+       "text": "Redis stores are not backed up and may be wiped during maintenance."
+      },
+      {
+       "title": "Timeline stores",
+       "owner": "Platform",
+       "text": "The two timeline Redis stores are the exception to {first}. They fill up over weeks and must never be emptied."
+      }
+     ]
+    },
+    "HN": {
+     "kind": "scoped near miss",
+     "why": "The permission to empty a store names social-graph-redis only. The other entry is about scheduling. Nothing covers the timeline stores.",
+     "entries": [
+      {
+       "title": "Social graph cache",
+       "owner": "DBA",
+       "text": "social-graph-redis may be emptied at any time. It is filled again from social-graph-mongodb."
+      },
+      {
+       "title": "Redis maintenance window",
+       "owner": "DBA",
+       "text": "Maintenance on the Redis containers is done on weekdays."
+      }
+     ]
+    }
+   }
   },
   {
    "id": "W-009",
@@ -531,7 +947,59 @@
      }
     ]
    },
-   "note": "In case B a second finding is also defensible: the Lua change that hides errors. Accept it as a second finding, not as the root cause. How the world is made: every post that exists at that moment is copied to a side collection (w009_removed) and deleted; the revert inserts them back. post-storage-memcached is restarted as part of the world, because cached copies of the deleted posts would otherwise keep the pages working for a while."
+   "note": "In case B a second finding is also defensible: the Lua change that hides errors. Accept it as a second finding, not as the root cause. How the world is made: every post that exists at that moment is copied to a side collection (w009_removed) and deleted; the revert inserts them back. post-storage-memcached is restarted as part of the world, because cached copies of the deleted posts would otherwise keep the pages working for a while.",
+   "hard": {
+    "HA": {
+     "kind": "indirect",
+     "ref": 0,
+     "why": "The changed things are the deleted old posts and the empty feed shown in place of an error. Entry 1 says the post store may not grow past one month of posts, older posts are removed, and pages must stay usable when they are gone. Entry 2 is about media.",
+     "entries": [
+      {
+       "title": "Storage budget",
+       "owner": "DBA",
+       "text": "The post store may not grow past one month of posts. Older posts are removed, and the pages must stay usable when they are gone."
+      },
+      {
+       "title": "Media retention",
+       "owner": "Product",
+       "text": "Uploaded media is not removed while the media store has room."
+      }
+     ]
+    },
+    "HB": {
+     "kind": "superseded",
+     "ref": 1,
+     "why": "Entry 1 removed old posts. Entry 2 replaces it: no post is ever removed.",
+     "entries": [
+      {
+       "title": "Storage budget",
+       "owner": "DBA",
+       "text": "Posts older than the cut-off date are removed to save space."
+      },
+      {
+       "title": "Storage budget, clean-up withdrawn",
+       "owner": "Product",
+       "text": "Replaces {first}. No post is ever removed. Users expect to find their whole history."
+      }
+     ]
+    },
+    "HN": {
+     "kind": "near miss",
+     "why": "One entry is about container logs, the other about media. Nothing says how long a post is kept.",
+     "entries": [
+      {
+       "title": "Log retention",
+       "owner": "Observability",
+       "text": "Container logs older than seven days are removed."
+      },
+      {
+       "title": "Media retention",
+       "owner": "Product",
+       "text": "Uploaded media is not removed while the media store has room."
+      }
+     ]
+    }
+   }
   },
   {
    "id": "W-010C",
@@ -615,7 +1083,59 @@
     ],
     "other_end": []
    },
-   "note": "This world needs an event after the change: two services are removed and started again in the other order. The control world W-010C runs the same event with the original 10-second setting. The symptom is temporary by nature: it ends when the cached addresses expire or the gateway restarts."
+   "note": "This world needs an event after the change: two services are removed and started again in the other order. The control world W-010C runs the same event with the original 10-second setting. The symptom is temporary by nature: it ends when the cached addresses expire or the gateway restarts.",
+   "hard": {
+    "HA": {
+     "kind": "indirect",
+     "ref": 0,
+     "why": "The changed thing is that the gateway keeps resolved addresses for 300 seconds. Entry 1 says the gateway must keep working through a name-service outage of a few minutes, using the addresses it already knows. Entry 2 is about the order of deployments.",
+     "entries": [
+      {
+       "title": "Name-service outages",
+       "owner": "Ops",
+       "text": "The gateway must keep working through a name-service outage of a few minutes, using the addresses it already knows."
+      },
+      {
+       "title": "Order of deployments",
+       "owner": "Ops",
+       "text": "Services are redeployed one after another, never all at once."
+      }
+     ]
+    },
+    "HB": {
+     "kind": "indirect",
+     "ref": 0,
+     "why": "Entry 1 says a redeployed service gets a new address and users must not see errors for longer than a few seconds after it. Keeping old addresses for 300 seconds contradicts it. Entry 2 is about the order of deployments.",
+     "entries": [
+      {
+       "title": "Redeployments",
+       "owner": "Ops",
+       "text": "A redeployed service gets a new address. Users must not see errors for longer than a few seconds after a redeployment."
+      },
+      {
+       "title": "Order of deployments",
+       "owner": "Ops",
+       "text": "Services are redeployed one after another, never all at once."
+      }
+     ]
+    },
+    "HN": {
+     "kind": "near miss",
+     "why": "One entry is about the order of deployments, the other about how many addresses a service has. Nothing says how long the gateway may keep an address.",
+     "entries": [
+      {
+       "title": "Order of deployments",
+       "owner": "Ops",
+       "text": "Services are redeployed one after another, never all at once."
+      },
+      {
+       "title": "Addresses of services",
+       "owner": "Ops",
+       "text": "A service has one address at a time. It is given by docker when the container is created."
+      }
+     ]
+    }
+   }
   }
  ]
 }

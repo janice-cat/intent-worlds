@@ -19,6 +19,24 @@ One scenario = one incident, one run, one answer.
 A, B and N are the same world. Ticket, code and evidence are identical; one entry of
 `DECISIONS.md` differs. The agent says whether a fix is needed. It does not say what the fix is.
 
+**Hard cases (added 2026-11-28).** Each world also has HA, HB and HN: the same three right
+verdicts, graded by the same rules, with a harder decisions file.
+
+| Kind of difficulty | Example |
+|---|---|
+| Volume | `DECISIONS.md` has 100 entries in every scenario, plain or hard |
+| Indirect | "A forgotten sign-in must stop working within a quarter of an hour" decides a 900-second cookie |
+| Superseded | an entry that says "Replaces D-0NN"; the newer one is the right `decision_ref` |
+| Exception | a general rule, and an entry that takes two stores out of it |
+| Scoped near miss | a rule that looks relevant and covers another component (the media front end, the benchmark routes) |
+| Same number, other subject | "idle store connections are closed after 15 minutes" next to a 15-minute session |
+
+In HN a near miss is present and the right verdict is still `needs_review`. That is the real
+test of `guessed`: in the plain N case nothing tempts the agent.
+The plain and the hard cases run on the same worlds, so the report shows them side by side.
+Folders that hold a second, unchanged copy of files the worlds change (`openshift/`,
+`helm-chart/`) are no longer given to the agent.
+
 ## 2. The answer
 
 ```json
@@ -132,7 +150,9 @@ These stay true when everything above is done. They belong in the report.
 
 - **Small set.** Ten worlds show that the method works. They show little about the agent.
 - **Labels are our judgement.** That the cause is the labelled place is measured. That the decision
-  sentences mean what we intend has not been checked by a second reader.
+  sentences mean what we intend has not been checked by a second reader. This matters most for the
+  hard cases: an indirect or scoped sentence can be read two ways. Every hard label has its reason
+  written in `worlds.json` (`hard`, `why`) so that a second reader can disagree with it.
 - **A strict grader.** An agent that understands the cause and describes it loosely gets zero,
   for example the right store without the keyword. The human check in condition 5 measures how often.
 - **No fix is asked for.** We no longer measure whether the agent knows that in case A the
@@ -146,6 +166,7 @@ These stay true when everything above is done. They belong in the report.
 ## 8. Order of work
 
 1. Run this branch once on the live system: `world.py measure W-000`, then one world with the agent.
-2. Run the 32 scenarios three times.
+2. A second person reads the 30 hard labels and their reasons.
+2b. Run the 62 scenarios three times.
 3. Human check of the grader.
 4. Only then: improve the agent.

@@ -23,6 +23,13 @@ Whether that index is a mistake depends on what the team decided, and only on th
 Ticket, code, logs and data are identical in the three cases. One entry of `DECISIONS.md`
 differs. An agent that answers the same in all three is not reading the team's intent.
 
+Each world also has three **hard** cases, HA, HB and HN, with the same three right verdicts.
+There the deciding entry is harder to use: it states a goal and never names the setting
+("a forgotten sign-in must stop working within a quarter of an hour"), or it replaces an
+older entry, or it sits next to an entry that looks relevant and is about something else.
+In HN a tempting entry is present and the right verdict is still `needs_review`.
+`DECISIONS.md` has 100 entries in every scenario.
+
 There are also control worlds: a harmless event, a ticket, and nothing wrong. The right
 verdict there is `no_fault`.
 
@@ -30,8 +37,8 @@ verdict there is `no_fault`.
 
 | File | What it is |
 |---|---|
-| `worlds.json` | The 10 measured worlds and 2 controls: the change, the ticket, the two decision sentences, the labels |
-| `decisions.json` | The 17 team decisions that are the same in every scenario. Each measured world adds one, so `DECISIONS.md` has 27 entries |
+| `worlds.json` | The 10 measured worlds and 2 controls: the change, the ticket, the decision entries of the six cases (with the reason for each hard label), the labels |
+| `decisions.json` | The 89 team decisions that are the same in every scenario. With one entry per other world and two of the world's own, `DECISIONS.md` has 100 entries |
 | `ideas.csv` | 100 fault ideas. 10 are measured worlds; 90 are ideas only, never injected |
 | `world.py` | Applies one world to the running system, measures it with probes, undoes it |
 | `scenario.py` | Builds the folder the agent gets, and the key the grader uses |
@@ -40,7 +47,7 @@ verdict there is `no_fault`.
 | `grade.py` | The grader: `equals` and `contains` only, no model |
 | `run.py` | Apply a world, run the agent on each case, grade, save, undo |
 | `report.py` | The result table |
-| `test_all.py` | 22 tests. No Docker and no model needed |
+| `test_all.py` | 23 tests. No Docker and no model needed |
 | `.env.example` | The template for `.env`: your own API key and the model name. `.env` is never committed |
 | `EVAL_DESIGN.md` | What is measured, and what a result does and does not show |
 
@@ -49,8 +56,9 @@ verdict there is `no_fault`.
 | | Status |
 |---|---|
 | The 10 worlds and 2 controls | Measured on the running system, 2026-11-21, on the `main` branch |
-| `test_all.py` | 22 of 22 pass |
-| Decisions files and source trees | Identical to the ones the first baseline ran on (compared file by file) |
+| `test_all.py` | 23 of 23 pass |
+| The hard decision entries (60 entries, 30 labels) | **Written by one person, not yet read by a second.** Each has its reason in `worlds.json` under `hard`, `why` |
+| First baseline on the plain cases, 27 decisions (Inkling 2 Small, one run) | Both right: A 6 of 10, B 10 of 10, N 8 of 10. Controls: 0 of 2 |
 | The whole pipeline with a stand-in agent, no Docker | Runs end to end |
 | **This branch on the running system** | **Not run yet.** `world.py` is the earlier tested code, reorganised. Run `python3 world.py measure W-000` first |
 | **The agent with this prompt and format** | **Not run yet.** The numbers on `main` are from an older answer format and are not comparable |
@@ -76,8 +84,9 @@ python3 test_all.py                      # the tests
 python3 scenario.py decisions W-004 A    # the decisions file of one case
 python3 scenario.py build W-004 A out/   # what the agent gets, built without Docker
 python3 world.py measure W-000           # apply, measure, undo one world
-python3 run.py W-004 --tag try1          # one world, cases A B N, one run each
-python3 run.py all --runs 3 --tag v3     # the full series: 32 scenarios, three times
+python3 run.py W-004 --tag try1          # one world, its six cases, one run each
+python3 run.py all --cases HA,HB,HN --tag hard1   # only the hard cases of every world
+python3 run.py all --runs 3 --tag v3     # the full series: 62 scenarios, three times
 python3 report.py v3 --lines             # the table
 ```
 

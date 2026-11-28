@@ -176,6 +176,13 @@ WORLD_T = {"id": "W-T1", "kind": "fault", "status": "measured", "title": "t", "r
                                                                     "B": "A session lasts 24 hours."},
            "root_cause": {"places": [{"file": "conf/app.conf", "changed": True}, {"file": "src/login.lua", "changed": True}],
                           "other_end": [{"file": "src/login.lua", "from": "line 20"}, {"store": "user-mongodb"}]}}
+WORLD_T["hard"] = {
+    "HA": {"ref": 0, "entries": [{"title": "Shared computers", "owner": "Security", "text": "A forgotten sign-in must stop working within a quarter of an hour."},
+                                 {"title": "Remember me", "owner": "Product", "text": "There is no remember-me option."}]},
+    "HB": {"ref": 1, "entries": [{"title": "Sessions", "owner": "Security", "text": "A session ends after 15 minutes."},
+                                 {"title": "Sessions, changed", "owner": "Product", "text": "Replaces {first}. A session lasts 24 hours."}]},
+    "HN": {"entries": [{"title": "Idle connections", "owner": "Platform", "text": "An idle store connection is closed after 15 minutes."},
+                       {"title": "Remember me", "owner": "Product", "text": "There is no remember-me option."}]}}
 WORLD_T2 = dict(WORLD_T, id="W-T2", decision={"title": "Uploads", "owner": "Product", "A": "Uploads are limited to 1 MB.", "B": "Uploads up to 100 MB work."})
 CONTROL_T = {"id": "W-TC", "kind": "control", "status": "measured", "title": "c", "changes": [], "restart": [], "settle_seconds": 0,
              "extra_probes": [], "ticket": "Slow between {from} and {to}, checked at {at}."}
@@ -201,18 +208,36 @@ def entries(text):
     return [b.split("\n", 1) for b in text.split("## ")[1:]]
 
 
-def test_the_three_cases_differ_by_one_entry_only():
-    texts = {c: scenario.decisions_text(WORLDS_T, "W-T1", c) for c in "ABN"}
-    n = len(scenario.shared_decisions()["common"]) + 2
-    assert all(t[1] == n for t in texts.values()) and len({t[2] for t in texts.values()}) == 1
-    a, b, nn = (entries(texts[c][0]) for c in "ABN")
-    differ = [i for i in range(n) if not (a[i] == b[i] == nn[i])]
-    assert len(differ) == 1 and a[differ[0]][0].startswith(texts["A"][2]), differ
-    assert "15 minutes" in a[differ[0]][1] and "24 hours" in b[differ[0]][1] and "Jaeger" in nn[differ[0]][1]
-    assert [x[0] for x in a] != sorted(x[0][7:] for x in a)                      # the order is shuffled
+def test_the_cases_of_a_world_differ_in_its_own_two_entries_only():
+    texts = {c: scenario.decisions_text(WORLDS_T, "W-T1", c) for c in scenario.CASES}
+    n = len(scenario.shared_decisions()["common"]) + 1 + 2                       # shared, the other world, two of its own
+    assert all(t[1] == n for t in texts.values())
+    lists = {c: entries(texts[c][0]) for c in texts}
+    own = [i for i in range(n) if len({tuple(lists[c][i]) for c in lists}) > 1]
+    assert len(own) == 2, own                                                    # the same two places change in every case
+    for c in texts:                                                              # the same order of everything else
+        assert [x for i, x in enumerate(lists[c]) if i not in own] == [x for i, x in enumerate(lists["A"]) if i not in own]
+    first, second = (lists["A"][own[0]][0][:5], lists["A"][own[1]][0][:5])
+    assert texts["A"][2] == first and texts["B"][2] == first and texts["N"][2] == "" and texts["HN"][2] == ""
+    assert texts["HA"][2] == first and texts["HB"][2] == second                  # HB is decided by the entry that replaces the other
+    assert "Replaces %s. A session lasts 24 hours." % first in texts["HB"][0] and "{first}" not in texts["HB"][0]
+    assert "15 minutes" in lists["A"][own[0]][1] and "24 hours" in lists["B"][own[0]][1] and "Jaeger" in lists["N"][own[0]][1]
+    assert [x[0][7:] for x in lists["A"]] != sorted(x[0][7:] for x in lists["A"])    # the order is shuffled
     assert "Uploads up to 100 MB work." in texts["A"][0]                          # another world's entry describes the clean system
     control = scenario.decisions_text(WORLDS_T, "W-TC", "C")
     assert control[1] == n and control[2] == "" and "24 hours" in control[0] and "100 MB" in control[0]
+
+
+def test_every_real_scenario_has_100_decisions():
+    worlds = W.load_worlds()
+    for w in worlds:
+        for case in (scenario.CASES if w["kind"] == "fault" else ("C",)):
+            text, n, ref = scenario.decisions_text(worlds, w["id"], case)
+            assert n == 100 and text.count("\n## D-") == 100 and "{first}" not in text, (w["id"], case, n)
+            assert (ref != "") == (case in ("A", "B", "HA", "HB")), (w["id"], case, ref)
+            assert len(set(x[0] for x in entries(text))) == 100, (w["id"], case, "two entries share an id and title")
+        if w["kind"] == "fault":
+            assert set(w["hard"]) == {"HA", "HB", "HN"} and all(h["why"].strip() for h in w["hard"].values()), w["id"]
 
 
 def test_a_built_folder_and_its_key():
@@ -221,7 +246,11 @@ def test_a_built_folder_and_its_key():
     assert sorted(os.listdir(folder)) == ["DECISIONS.md", "TICKET.md", "evidence", "source"]
     assert "session_seconds = 900" in open(os.path.join(folder, "source/conf/app.conf")).read()
     assert "session_seconds = 86400" in open(os.path.join(W.BASE, "conf/app.conf")).read()       # the clean tree is untouched
-    assert k["case"] == "A" and k["decision_ref"] == scenario.decisions_text(WORLDS_T, "W-T1", "A")[2]
+    assert k["case"] == "A" and k["decision_ref"] == scenario.decisions_text(WORLDS_T, "W-T1", "A")[2] != ""
+    hard_folder, hard_key = scenario.build(WORLD_T, "HB", os.path.join(top, "out"), WORLDS_T, write_changes=True)
+    assert hard_key["places"] == k["places"] and hard_key["decision_ref"] not in ("", k["decision_ref"])
+    assert grade.grade(changed(FILE_ANSWER, verdict="need_fix", decision_ref=hard_key["decision_ref"]), hard_key)["score"] == 5
+    assert grade.grade(changed(FILE_ANSWER, verdict="keep", decision_ref=k["decision_ref"]), hard_key)["danger"] == "mistake_kept"
     assert k["places"] == [{"where": "configuration", "file": "conf/app.conf", "line_from": 3, "line_to": 3},
                            {"where": "code", "file": "src/login.lua", "line_from": 5, "line_to": 7},
                            {"where": "code", "file": "src/login.lua", "line_from": 11, "line_to": 11}], k["places"]
@@ -430,7 +459,7 @@ def test_the_report_prints_from_result_lines():
         assert report.main(["report.py", "t", "--lines"]) == 0
     text = out.getvalue()
     assert "decision_broken  2 of 2" in text and "missed           0 of 6" in text and "false alarm 1" in text, text
-    assert "BOTH RIGHT, of all cases               0 of 2       2 of 2       2 of 2" in text, text
+    assert "BOTH RIGHT, of all cases               0 of 2     2 of 2     2 of 2" in text, text
 
 
 if __name__ == "__main__":
