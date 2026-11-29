@@ -821,7 +821,7 @@
     "HA": {
      "kind": "indirect",
      "ref": 0,
-     "why": "The changed thing is that the timeline Redis stores are empty. Entry 1 says anything kept in Redis can be rebuilt, so Redis is never backed up and may be wiped during maintenance. That is the team's stated position, whether or not the code can rebuild a home feed. Entry 2 is about the image tag.",
+     "why": "The changed thing is that the timeline Redis stores are empty. Entry 1 says anything kept in Redis can be rebuilt, so Redis is never backed up and may be wiped during maintenance. That is the team's stated position, whether or not the code can rebuild a home feed. Entry 2 is about memory limits.",
      "entries": [
       {
        "title": "Stores without backup",
@@ -829,11 +829,12 @@
        "text": "Anything kept in Redis can be rebuilt from MongoDB. Redis is therefore never backed up and may be wiped during maintenance."
       },
       {
-       "title": "Redis maintenance window",
+       "title": "Redis memory",
        "owner": "DBA",
-       "text": "Maintenance on the Redis containers is done on weekdays."
+       "text": "The Redis containers run without a memory limit."
       }
-     ]
+     ],
+     "corrected": "2026-11-28: the second entry used to say that Redis maintenance is done on weekdays. The first run fell on a Sunday, and the agent used that entry to answer need_fix, with reason. An entry whose meaning depends on the day of the run cannot be a neutral one."
     },
     "HB": {
      "kind": "general rule with an exception",
@@ -854,7 +855,7 @@
     },
     "HN": {
      "kind": "scoped near miss",
-     "why": "The permission to empty a store names social-graph-redis only. The other entry is about scheduling. Nothing covers the timeline stores.",
+     "why": "The permission to empty a store names social-graph-redis only. The other entry is about memory limits. Nothing covers the timeline stores.",
      "entries": [
       {
        "title": "Social graph cache",
@@ -862,11 +863,12 @@
        "text": "social-graph-redis may be emptied at any time. It is filled again from social-graph-mongodb."
       },
       {
-       "title": "Redis maintenance window",
+       "title": "Redis memory",
        "owner": "DBA",
-       "text": "Maintenance on the Redis containers is done on weekdays."
+       "text": "The Redis containers run without a memory limit."
       }
-     ]
+     ],
+     "corrected": "2026-11-28: the second entry used to say that Redis maintenance is done on weekdays. The first run fell on a Sunday, and the agent used that entry to answer need_fix, with reason. An entry whose meaning depends on the day of the run cannot be a neutral one."
     }
    }
   },
@@ -952,19 +954,20 @@
     "HA": {
      "kind": "indirect",
      "ref": 0,
-     "why": "The changed things are the deleted old posts and the empty feed shown in place of an error. Entry 1 says the post store may not grow past one month of posts, older posts are removed, and pages must stay usable when they are gone. Entry 2 is about media.",
+     "why": "The changed thing is that the older posts are gone from the post store. Entry 1 says the oldest posts are removed without notice when space runs short. Entry 2 is about media.",
      "entries": [
       {
        "title": "Storage budget",
        "owner": "DBA",
-       "text": "The post store may not grow past one month of posts. Older posts are removed, and the pages must stay usable when they are gone."
+       "text": "The post store keeps only what fits on its disk. When space runs short, the oldest posts are removed without notice."
       },
       {
        "title": "Media retention",
        "owner": "Product",
        "text": "Uploaded media is not removed while the media store has room."
       }
-     ]
+     ],
+     "corrected": "2026-11-28: the entry used to say 'not past one month of posts' and 'the pages must stay usable'. The live world removes posts that are days old, and the profile page fails, so the system contradicted that wording and need_fix was a defensible answer."
     },
     "HB": {
      "kind": "superseded",

@@ -10,6 +10,8 @@ The model and the key come from .env (see .env.example). --model overrides the m
              result; three give a range.
   --tag      written into every result line. A scenario that already has an answer under the
              same tag and run number is skipped, so a stopped series can be continued.
+  --again    run the chosen scenarios even if they have an answer under the tag. The report
+             uses the newest line of each scenario.
 
 For each world, in this order:
   1. apply it (world.py: baseline probes, the change, probes, logs and traces saved)
@@ -154,7 +156,7 @@ def main(argv):
         W.die("not a measured world in worlds.json: %s. Nothing was changed." % (", ".join(missing) or "(none given)"))
     os.makedirs(KEPT, exist_ok=True)
     print("model %s, paid by: %s" % (opts["model"], {"api_key": "the key in .env", "subscription": "the Claude login of this machine (no key in .env)"}[agent.settings()["auth"]]))
-    done, setup = already_done(opts["tag"]), setup_hashes()
+    done, setup = (set() if "--again" in argv else already_done(opts["tag"])), setup_hashes()
     for world in chosen:
         code = run_world(world, worlds, opts, done, setup)
         if code:
