@@ -33,9 +33,9 @@
    "text": "A call between services may take up to 10 seconds."
   },
   {
-   "title": "Posts are immutable",
+   "title": "Editing posts",
    "owner": "Product",
-   "text": "A post never changes after it is written."
+   "text": "The text of a post cannot be edited after it is written."
   },
   {
    "title": "Usernames",

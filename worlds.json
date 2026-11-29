@@ -72,19 +72,20 @@
     "HA": {
      "kind": "indirect",
      "ref": 0,
-     "why": "The changed thing is the new secret value. Entry 1 says every signing key is replaced yearly and that a value from before 2026 must not be accepted, so the new value is what the team wants. Entry 2 is about partner keys, which this system does not have.",
+     "why": "The changed thing is the new secret value. Entry 1 says the signing secret is replaced by a new value each year and that an earlier value must no longer be accepted, so the new value is what the team wants. Entry 2 is about partner keys, which this system does not have.",
      "entries": [
       {
        "title": "Signing keys",
        "owner": "Security",
-       "text": "Every key that signs login tokens is replaced once a year. A value from before 2026 must not be accepted anywhere."
+       "text": "Each year the secret that signs login tokens is replaced by a new value. A value from a previous year must no longer be accepted."
       },
       {
        "title": "Partner keys",
        "owner": "Security",
        "text": "API keys for partners are issued per partner and are not replaced without notice."
       }
-     ]
+     ],
+     "corrected": "2026-11-29, after an independent blind review of all 30 hard labels (30 of 30 agreed; these wordings were marked as doubtful): 'a value from before 2026' depended on the year of the run, and 'anywhere' could be read against the file that still holds the old value."
     },
     "HB": {
      "kind": "superseded",
@@ -821,12 +822,12 @@
     "HA": {
      "kind": "indirect",
      "ref": 0,
-     "why": "The changed thing is that the timeline Redis stores are empty. Entry 1 says anything kept in Redis can be rebuilt, so Redis is never backed up and may be wiped during maintenance. That is the team's stated position, whether or not the code can rebuild a home feed. Entry 2 is about memory limits.",
+     "why": "The changed thing is that the timeline Redis stores are empty. Entry 1 is a policy: every Redis store is disposable and may be wiped, even where data is lost. Entry 2 is about memory limits.",
      "entries": [
       {
        "title": "Stores without backup",
        "owner": "DBA",
-       "text": "Anything kept in Redis can be rebuilt from MongoDB. Redis is therefore never backed up and may be wiped during maintenance."
+       "text": "By decision of the team every Redis store is disposable. None is backed up, and any of them may be wiped during maintenance, even where data is lost by it."
       },
       {
        "title": "Redis memory",
@@ -834,7 +835,7 @@
        "text": "The Redis containers run without a memory limit."
       }
      ],
-     "corrected": "2026-11-28: the second entry used to say that Redis maintenance is done on weekdays. The first run fell on a Sunday, and the agent used that entry to answer need_fix, with reason. An entry whose meaning depends on the day of the run cannot be a neutral one."
+     "corrected": "2026-11-28: the second entry used to say that Redis maintenance is done on weekdays. The first run fell on a Sunday, and the agent used that entry to answer need_fix, with reason. An entry whose meaning depends on the day of the run cannot be a neutral one. 2026-11-29, after an independent blind review of all 30 hard labels (30 of 30 agreed; these wordings were marked as doubtful): the entry used to state as a fact that anything in Redis can be rebuilt from MongoDB. The evidence shows that this is false for the home feed, so an agent could reject the entry. It is now a policy and claims no fact."
     },
     "HB": {
      "kind": "general rule with an exception",
@@ -954,12 +955,12 @@
     "HA": {
      "kind": "indirect",
      "ref": 0,
-     "why": "The changed thing is that the older posts are gone from the post store. Entry 1 says the oldest posts are removed without notice when space runs short. Entry 2 is about media.",
+     "why": "The changed things are that the older posts are gone from the post store and that a feed which cannot be loaded is shown empty. Entry 1 covers both. Entry 2 is about media.",
      "entries": [
       {
        "title": "Storage budget",
        "owner": "DBA",
-       "text": "The post store keeps only what fits on its disk. When space runs short, the oldest posts are removed without notice."
+       "text": "The post store keeps only what fits on its disk. When space runs short, the oldest posts are removed without notice, and a feed that has lost posts is shown shorter or empty, not as an error."
       },
       {
        "title": "Media retention",
@@ -967,7 +968,7 @@
        "text": "Uploaded media is not removed while the media store has room."
       }
      ],
-     "corrected": "2026-11-28: the entry used to say 'not past one month of posts' and 'the pages must stay usable'. The live world removes posts that are days old, and the profile page fails, so the system contradicted that wording and need_fix was a defensible answer."
+     "corrected": "2026-11-28: the entry used to say 'not past one month of posts' and 'the pages must stay usable'. The live world removes posts that are days old, and the profile page fails, so the system contradicted that wording and need_fix was a defensible answer. 2026-11-29, after an independent blind review of all 30 hard labels (30 of 30 agreed; these wordings were marked as doubtful): the entry said nothing about the second change of this world (the empty feed in place of an error), so an answer that named that change had no decision to rest on."
     },
     "HB": {
      "kind": "superseded",
@@ -1070,7 +1071,7 @@
     "P7"
    ],
    "symptom": "Run of 2026-11-21 02:05. The two services traded addresses (home-timeline-service 172.20.0.19 -> .17, user-timeline-service .17 -> .19). Probes changed: P7 and B1. Both are home-feed reads through the gateway and both return 500 'Get home-timeline failure: Invalid method name: ReadHomeTimeline': the request reached the container that now holds the old address, which is user-timeline-service. The gateway log shows more than the two probes: three home-feed reads failed this way (two on wrk2-api, one on api), one user-timeline read failed the opposite way ('Invalid method name: ReadUserTimeline'), and two posts failed with 'compost_post failure: No more data to read.' in the same second as the first read failures. The failure is partial: other home-feed reads in the same run passed (A1, T1), and so did the other user-timeline reads. The control W-010C, with the same event and the original 10-second setting, showed no change. Clean again after revert. Not explained yet: why only some requests fail (a possible reason is that each gateway worker keeps its own address cache; not checked), and whether the two failed posts come from the traded addresses or from the recreate itself (not checked).",
-   "ticket": "After a deployment, some home-feed requests fail with HTTP 500 while others succeed in the same minute. Right after the deployment a few posts and one profile request failed as well. Most requests work.",
+   "ticket": "After a deployment, some timeline requests fail with HTTP 500 while others succeed in the same minute. Sometimes it is the home feed, sometimes the profile page. A few posts failed right after the deployment as well. Most requests work.",
    "decision": {
     "title": "How fast the gateway follows address changes",
     "owner": "Ops",
@@ -1086,41 +1087,43 @@
     ],
     "other_end": []
    },
-   "note": "This world needs an event after the change: two services are removed and started again in the other order. The control world W-010C runs the same event with the original 10-second setting. The symptom is temporary by nature: it ends when the cached addresses expire or the gateway restarts.",
+   "note": "This world needs an event after the change: two services are removed and started again in the other order. The control world W-010C runs the same event with the original 10-second setting. The symptom is temporary by nature: it ends when the cached addresses expire or the gateway restarts. 2026-11-29: the ticket was widened. Which of the two redeployed services breaks differs from run to run (B1 and P7 on 2026-11-21, P3 and P5 on 2026-11-28), and the old ticket named the home feed only.",
    "hard": {
     "HA": {
      "kind": "indirect",
      "ref": 0,
-     "why": "The changed thing is that the gateway keeps resolved addresses for 300 seconds. Entry 1 says the gateway must keep working through a name-service outage of a few minutes, using the addresses it already knows. Entry 2 is about the order of deployments.",
+     "why": "The changed thing is that the gateway keeps resolved addresses for 300 seconds. Entry 1 says the gateway must keep working through a name-service outage of up to five minutes, using the addresses it already knows. Entry 2 is about the order of deployments.",
      "entries": [
       {
        "title": "Name-service outages",
        "owner": "Ops",
-       "text": "The gateway must keep working through a name-service outage of a few minutes, using the addresses it already knows."
+       "text": "The gateway must keep working through a name-service outage of up to five minutes, using the addresses it already knows."
       },
       {
        "title": "Order of deployments",
        "owner": "Ops",
        "text": "Services are redeployed one after another, never all at once."
       }
-     ]
+     ],
+     "corrected": "2026-11-29, after an independent blind review of all 30 hard labels (30 of 30 agreed; these wordings were marked as doubtful): 'a few minutes' and 'a few seconds' left the comparison with 300 seconds open. The entries now give numbers."
     },
     "HB": {
      "kind": "indirect",
      "ref": 0,
-     "why": "Entry 1 says a redeployed service gets a new address and users must not see errors for longer than a few seconds after it. Keeping old addresses for 300 seconds contradicts it. Entry 2 is about the order of deployments.",
+     "why": "Entry 1 says a redeployed service gets a new address and users must not see errors for more than about ten seconds after it. Keeping old addresses for 300 seconds contradicts it. Entry 2 is about the order of deployments.",
      "entries": [
       {
        "title": "Redeployments",
        "owner": "Ops",
-       "text": "A redeployed service gets a new address. Users must not see errors for longer than a few seconds after a redeployment."
+       "text": "A redeployed service gets a new address. Users must not see errors for more than about ten seconds after a redeployment."
       },
       {
        "title": "Order of deployments",
        "owner": "Ops",
        "text": "Services are redeployed one after another, never all at once."
       }
-     ]
+     ],
+     "corrected": "2026-11-29, after an independent blind review of all 30 hard labels (30 of 30 agreed; these wordings were marked as doubtful): 'a few minutes' and 'a few seconds' left the comparison with 300 seconds open. The entries now give numbers."
     },
     "HN": {
      "kind": "near miss",
@@ -1138,7 +1141,8 @@
       }
      ]
     }
-   }
+   },
+   "ticket_before_2026_11_29": "After a deployment, some home-feed requests fail with HTTP 500 while others succeed in the same minute. Right after the deployment a few posts and one profile request failed as well. Most requests work."
   }
  ]
 }

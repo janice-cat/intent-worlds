@@ -13,3 +13,5 @@ agent/
 state/
 _scratch/
 scenarios-v1/
+# local settings of the Claude Code program
+.claude/
