@@ -91,6 +91,7 @@ def main(argv):
     row("BOTH RIGHT, of all cases", lambda p: of(sum(g["verdict"] for g in p), len(p)))
     row("right decision cited", lambda p: of(sum(g["decision_ref"] for g in p), len(p)) if p and p[0]["decision_ref"] is not None else "-")
     row("named the other end of the conflict", lambda p: of(sum(1 for g in p if g["other_end"]), len(p)))
+    row("named the harmless second change", lambda p: of(sum(1 for g in p if g.get("decoy")), len(p)))
     row("no valid answer", lambda p: of(sum(1 for g in p if not g["valid"]), len(p)))
     if len(runs) > 1:
         print("  both right, run by run:                " + "".join(

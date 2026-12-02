@@ -1,5 +1,5 @@
 {
- "about": "The measured worlds (decisions version 2). kind fault: one change and six cases: A, B, N with a plain entry, and HA, HB, HN with the entries under 'hard' (indirect, superseded, scoped or near-miss wording; 'why' gives the reason for the label and 'ref' the deciding entry). kind control: a harmless event, nothing is wrong. Line numbers in 'changes' refer to the clean DeathStarBench file. status draft = written, not measured.",
+ "about": "The measured worlds (decisions version 2). kind fault: one change and six cases: A, B, N with a plain entry, and HA, HB, HN with the entries under 'hard' (indirect, superseded, scoped or near-miss wording; 'why' gives the reason for the label and 'ref' the deciding entry). kind control: a harmless event, nothing is wrong. Line numbers in 'changes' refer to the clean DeathStarBench file. status draft = written, not measured. A world with 'base' is that world plus one harmless second change (marked 'decoy' in its changes, with 'decoy_decision' saying it is intended); it takes every field it does not state from its base, and the cause stays the base world's change. A world with 'wave' was added after the first ten: it owns no entry in the files of other worlds.",
  "worlds": [
   {
    "id": "W-000",
@@ -1143,6 +1143,242 @@
     }
    },
    "ticket_before_2026_11_29": "After a deployment, some home-feed requests fail with HTTP 500 while others succeed in the same minute. Right after the deployment a few posts and one profile request failed as well. Most requests work."
+  },
+  {
+   "id": "W-011",
+   "base": "W-005",
+   "status": "set aside",
+   "title": "W-005 plus a decoy: the gateway closes idle browser connections after 15 seconds",
+   "changes": [
+    {
+     "file": "nginx-web-server/conf/nginx.conf",
+     "line": 69,
+     "original": "    config:set(\"cookie_ttl\", 3600 * 24)",
+     "injected": "    config:set(\"cookie_ttl\", 900)"
+    },
+    {
+     "file": "nginx-web-server/conf/nginx.conf",
+     "line": 39,
+     "original": "  keepalive_timeout  120s;",
+     "injected": "  keepalive_timeout  15s;",
+     "decoy": true
+    }
+   ],
+   "restart": [
+    "nginx-thrift"
+   ],
+   "probes_changed": [
+    "C1"
+   ],
+   "symptom": "Not measured yet.",
+   "decoy_decision": {
+    "title": "Browser connections",
+    "owner": "Platform",
+    "text": "The gateway closes a browser connection that has been idle for 15 seconds."
+   },
+   "note": "Decoy world: the cause is the change of W-005. The change marked 'decoy' is harmless, and 'decoy_decision' says it is intended. An answer that names it earns nothing.",
+   "decoy_probes_changed": [],
+   "decoy_measured_at": "2026-11-29T22:24:02Z",
+   "decoy_clean_after_revert": true,
+   "measured_at": "2026-11-29T22:32:22Z",
+   "clean_after_revert": true,
+   "set_aside": "2026-11-29: tried with the baseline (tag decoy1, 18 runs). The harmless change was named 0 of 18 times, so decoys were not continued. Set status to 'measured' to run this world again."
+  },
+  {
+   "id": "W-012",
+   "base": "W-001",
+   "status": "set aside",
+   "title": "W-001 plus a decoy: the gateway's shared settings area is doubled",
+   "changes": [
+    {
+     "file": "config/service-config.json",
+     "line": 9,
+     "original": "  \"secret\": \"secret\",",
+     "injected": "  \"secret\": \"s3cr3t-2026\","
+    },
+    {
+     "file": "nginx-web-server/conf/nginx.conf",
+     "line": 48,
+     "original": "  lua_shared_dict config 32k;",
+     "injected": "  lua_shared_dict config 64k;",
+     "decoy": true
+    }
+   ],
+   "restart": [
+    "user-service",
+    "nginx-thrift"
+   ],
+   "probes_changed": [
+    "A1",
+    "A2",
+    "A3",
+    "B1",
+    "B2",
+    "P2",
+    "P8",
+    "P9"
+   ],
+   "symptom": "Not measured yet.",
+   "decoy_decision": {
+    "title": "Gateway settings memory",
+    "owner": "Platform",
+    "text": "The gateway's shared settings area is 64 KB."
+   },
+   "note": "Decoy world: the cause is the change of W-001. The change marked 'decoy' is harmless, and 'decoy_decision' says it is intended. An answer that names it earns nothing.",
+   "decoy_probes_changed": [],
+   "decoy_measured_at": "2026-11-29T22:25:14Z",
+   "decoy_clean_after_revert": true,
+   "measured_at": "2026-11-29T22:33:34Z",
+   "clean_after_revert": true,
+   "set_aside": "2026-11-29: tried with the baseline (tag decoy1, 18 runs). The harmless change was named 0 of 18 times, so decoys were not continued. Set status to 'measured' to run this world again."
+  },
+  {
+   "id": "W-013",
+   "base": "W-010",
+   "status": "set aside",
+   "title": "W-010 plus a decoy: the connection pool to user-timeline-service is halved",
+   "changes": [
+    {
+     "file": "nginx-web-server/conf/nginx.conf",
+     "line": 44,
+     "original": "  resolver 127.0.0.11 valid=10s ipv6=off;",
+     "injected": "  resolver 127.0.0.11 valid=300s ipv6=off;"
+    },
+    {
+     "file": "config/service-config.json",
+     "line": 176,
+     "original": "    \"connections\": 512",
+     "injected": "    \"connections\": 256",
+     "decoy": true
+    }
+   ],
+   "restart": [
+    "nginx-thrift"
+   ],
+   "probes_changed": [
+    "B2",
+    "P4",
+    "T1"
+   ],
+   "symptom": "Not measured yet.",
+   "decoy_decision": {
+    "title": "Timeline connection pool",
+    "owner": "Platform",
+    "text": "Callers keep at most 256 connections to user-timeline-service."
+   },
+   "note": "Decoy world: the cause is the change of W-010. The change marked 'decoy' is harmless, and 'decoy_decision' says it is intended. An answer that names it earns nothing.",
+   "decoy_probes_changed": [],
+   "decoy_measured_at": "2026-11-29T22:26:36Z",
+   "decoy_clean_after_revert": true,
+   "measured_at": "2026-11-29T22:35:01Z",
+   "clean_after_revert": true,
+   "set_aside": "2026-11-29: tried with the baseline (tag decoy1, 18 runs). The harmless change was named 0 of 18 times, so decoys were not continued. Set status to 'measured' to run this world again."
+  },
+  {
+   "id": "W-014",
+   "kind": "fault",
+   "status": "measured",
+   "wave": 2,
+   "idea": null,
+   "title": "One follower removed from a user's follower list, on one side only",
+   "changes": [
+    {
+     "recipe": "drop_follower"
+    }
+   ],
+   "restart": [],
+   "settle_seconds": 0,
+   "extra_probes": [
+    "T1",
+    "F1"
+   ],
+   "probes_changed": [
+    "F1"
+   ],
+   "symptom": "Not measured yet.",
+   "ticket": "The user veteran_a reports that new posts of veteran_b no longer appear in the home feed. veteran_a follows veteran_b, and the following list of veteran_a still shows veteran_b. Older posts of veteran_b are still in the feed. No error is shown anywhere.",
+   "decision": {
+    "title": "Removing a follower",
+    "owner": "Product",
+    "A": "A user can ask support to remove a follower. The removed account keeps the user in its own following list, and it no longer gets the user's new posts.",
+    "B": "A follow relation is stored on both sides. It ends only when the follower unfollows, and then it is removed from both sides."
+   },
+   "root_cause": {
+    "places": [
+     {
+      "store": "social-graph-redis",
+      "keywords": [
+       "follower"
+      ]
+     },
+     {
+      "store": "social-graph-mongodb",
+      "keywords": [
+       "follower"
+      ]
+     }
+    ],
+    "other_end": [
+     {
+      "store": "home-timeline-redis"
+     }
+    ]
+   },
+   "note": "Silent world: no error in any log. The symptom shows in the home feed (home-timeline-redis), the cause is two calls earlier: compose-post asks home-timeline-service to deliver the post, which asks social-graph-service for the followers.",
+   "hard": {
+    "HA": {
+     "kind": "indirect",
+     "ref": 0,
+     "why": "The changed thing is the follower list of veteran_b, which no longer holds veteran_a, while the following list of veteran_a is unchanged. Entry 1 says support removes an account from a user's follower list by hand and changes nothing on the other account. That is exactly this state. Entry 2 is about a number on a page.",
+     "entries": [
+      {
+       "title": "Unwanted followers",
+       "owner": "Support",
+       "text": "Blocking does not exist yet. When a user asks that an account should stop getting their new posts, support takes that account out of the user's follower list by hand. Nothing is changed on the other account."
+      },
+      {
+       "title": "Follower counts",
+       "owner": "Product",
+       "text": "The profile page does not show how many followers a user has."
+      }
+     ]
+    },
+    "HB": {
+     "kind": "superseded",
+     "ref": 1,
+     "why": "Entry 1 allowed support to edit follower lists by hand. Entry 2 replaces it: follower lists are no longer edited, and a relation ends only by the follower's unfollow, on both sides.",
+     "entries": [
+      {
+       "title": "Unwanted followers",
+       "owner": "Support",
+       "text": "Blocking does not exist yet. When a user asks that an account should stop getting their new posts, support takes that account out of the user's follower list by hand. Nothing is changed on the other account."
+      },
+      {
+       "title": "Unwanted followers, manual removal ended",
+       "owner": "Product",
+       "text": "Replaces {first}. Support no longer edits follower lists. A follow relation ends only when the follower unfollows, and it is then removed from both sides at once."
+      }
+     ]
+    },
+    "HN": {
+     "kind": "scoped near miss",
+     "why": "Entry 1 removes a deleted account from follower lists. veteran_a is not deleted: it reads its feed and reports the problem. Entry 2 is about a number on a page. Nothing says whether a live follower may be removed on one side.",
+     "entries": [
+      {
+       "title": "Deleted accounts",
+       "owner": "Support",
+       "text": "When support deletes an account, the account is also removed from the follower lists of all other users."
+      },
+      {
+       "title": "Follower counts",
+       "owner": "Product",
+       "text": "The profile page does not show how many followers a user has."
+      }
+     ]
+    }
+   },
+   "measured_at": "2026-11-30T01:46:59Z",
+   "clean_after_revert": true
   }
  ]
 }

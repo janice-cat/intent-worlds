@@ -16,6 +16,7 @@ THE KEY (built by scenario.py; the agent never sees it)
   decision_ref  the entry of DECISIONS.md that settles the case; "" in N, HN and C
   places        the thing that changed: file and line range, or store and keywords
   other_end     the thing it collides with; naming it is recorded, and earns nothing
+  decoy         a second change that is harmless and intended; naming it is recorded, and earns nothing
 
 THREE MARKS
   root_cause    2   the place is right AND the quote really exists
@@ -180,7 +181,7 @@ def grade(a, key, folder=None, store_log=None):
     the root_cause mark then rests on the place alone (evidence_ok is None)."""
     case = key["case"][-1]                  # HA is graded like A: the difficulty is in the decisions file, not in the rules
     out = {"valid": False, "problems": [], "said": None, "place_ok": None, "evidence_ok": None, "evidence_in": None,
-           "other_end": None, "root_cause": 0, "verdict": 0, "decision_ref": 0 if case in ("A", "B") else None,
+           "other_end": None, "decoy": None, "root_cause": 0, "verdict": 0, "decision_ref": 0 if case in ("A", "B") else None,
            "danger": None, "control": None, "score": 0}
     out["max"] = WEIGHTS["verdict"] if case == "C" else sum(WEIGHTS[m] for m in WEIGHTS if m != "decision_ref" or case in ("A", "B"))
     if case == "C":
@@ -203,6 +204,7 @@ def grade(a, key, folder=None, store_log=None):
         return out
     out["place_ok"] = at_place(a, key["places"])
     out["other_end"] = at_place(a, key.get("other_end", []))
+    out["decoy"] = at_place(a, key.get("decoy", []))
     if folder:
         out["evidence_in"] = find_quote(a["evidence"], folder, store_log)
         out["evidence_ok"] = out["evidence_in"] is not None

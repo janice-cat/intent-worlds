@@ -7,9 +7,12 @@
                               The world stays LIVE until it is reverted.
   world.py revert  <id>       undo the world, restore the stores from their backups, probes again
   world.py measure <id>       apply, then revert, and write what was measured into worlds.json
+  world.py decoy   <id>       apply and revert the harmless second change of a decoy world alone;
+                              no probe may change
 
 A world is one entry of worlds.json. Its changes are of three kinds:
   a line in a file     {"file", "line", "original", "injected"}   line numbers of the clean file
+                       with "decoy": true it is a harmless second change, not the cause
   a store recipe       {"recipe": name}                           a function in this file (RECIPES)
   a command            {"service", "apply", "revert", "fail_if"}  run inside one container
 
@@ -59,8 +62,12 @@ def now_iso():
 # ---------------------------------------------------------------- the catalogue
 
 def load_worlds():
+    """A world with 'base' is that world plus a harmless second change (a decoy). It takes
+    every field it does not state itself from its base: ticket, decisions, root cause."""
     with open(WORLDS, encoding="utf-8") as f:
-        return json.load(f)["worlds"]
+        worlds = json.load(f)["worlds"]
+    by_id = {w["id"]: w for w in worlds}
+    return [dict(by_id[w["base"]], **w) if "base" in w else w for w in worlds]
 
 
 def get_world(wid):
@@ -89,12 +96,14 @@ def where_of(path):
     return "configuration" if path.lower().endswith(CONFIG_SUFFIXES) else "code"
 
 
-def changed_lines(world, path):
-    """The line ranges, in the CHANGED file, that this world's changes occupy in `path`."""
+def changed_lines(world, path, decoy=False):
+    """The line ranges, in the CHANGED file, that this world's changes occupy in `path`:
+    those of the cause, or with decoy=True those of the harmless second change."""
     spans, shift = [], 0
     for c in sorted((c for c in file_changes(world) if c["file"] == path), key=lambda c: c["line"]):
         height = c["injected"].count("\n") + 1
-        spans.append((c["line"] + shift, c["line"] + shift + height - 1))
+        if bool(c.get("decoy")) == decoy:
+            spans.append((c["line"] + shift, c["line"] + shift + height - 1))
         shift += height - 1
     return spans
 
@@ -133,7 +142,7 @@ def as_json(text):
 # ---------------------------------------------------------------- the probes
 
 def run_probes(extras=()):
-    """18 probes on every call, plus S1, V1/V2, T1/T2 for the worlds that ask for them.
+    """18 probes on every call, plus S1, V1/V2, T1/T2, F1 for the worlds that ask for them.
     P1-P9 are the checks of the team's earlier functional set; the others were added when a
     change turned out to be invisible to those nine. Three fresh users are created each time."""
     now = int(time.time())
@@ -281,6 +290,8 @@ def run_probes(extras=()):
         probe_password(rec)
     if "T1" in extras:
         probe_older_posts(rec, compose)
+    if "F1" in extras:
+        probe_new_post(rec, compose, marker)
 
     # U1 two posts that carry the same link
     same = "http://example.com/%s/same-link" % marker
@@ -388,6 +399,28 @@ def probe_older_posts(rec, compose):
     rec("T1", "pass" if n >= 3 else "fail", code, "" if n >= 3 else "home feed of veteran_a shows %d of 3 older posts: %s" % (n, text))
     code, n, text = older("/wrk2-api/user-timeline/read?user_id=%d&start=0&stop=20" % vb)
     rec("T2", "pass" if n >= 3 else "fail", code, "" if n >= 3 else "profile of veteran_b shows %d of 3 older posts: %s" % (n, text))
+
+
+def probe_new_post(rec, compose, marker):
+    """F1: a new post of veteran_b must reach the home feed of its follower veteran_a.
+    veteran_c follows veteran_b too, so that veteran_b never has an empty follower list
+    (an empty list runs into the known upstream ZADD defect and would hide this probe's point)."""
+    va, vb, vc = 6000088, 6000089, 6000090
+    flag = os.path.join(WORK, "veteran_c_ready")
+    if not os.path.exists(flag):                      # made once; needs the accounts that T1 makes
+        http("POST", "/wrk2-api/user/register", {"first_name": "veteran_c", "last_name": "veteran_c", "username": "veteran_c",
+                                                 "password": "pw_veteran_c", "user_id": vc})
+        http("POST", "/wrk2-api/user/follow", {"user_name": "veteran_c", "followee_name": "veteran_b"})
+        with open(flag, "w") as f:
+            f.write(now_iso())
+    text = "fresh post %s" % marker
+    sent = compose(vb, "veteran_b", text)
+    time.sleep(1)
+    code, _, body = http("GET", "/wrk2-api/home-timeline/read?user_id=%d&start=0&stop=20" % va)
+    d = as_json(body)
+    seen = isinstance(d, list) and any(isinstance(p, dict) and text in p.get("text", "") for p in d)
+    rec("F1", "pass" if seen else "fail", code,
+        "" if seen else "the new post of veteran_b (compose answered %s) is not in the home feed of veteran_a" % sent[0])
 
 
 def page_range():
@@ -765,7 +798,53 @@ def undo_delete_old_posts(keep):
     say("%d posts now, %d before the change%s" % (now, before, "" if now >= before else "   <-- FEWER THAN BEFORE, CHECK BY HAND"))
 
 
+FOLLOWER, FOLLOWED = 6000088, 6000089                # veteran_a follows veteran_b
+GRAPH_JS = 'function n(x) { return (x !== null && typeof x === "object" && x.toNumber) ? x.toNumber() : x; } var c = db["social-graph"]; '
+
+
+def drop_follower(keep):
+    """veteran_a is taken out of the follower list of veteran_b, in social-graph-redis and in
+    social-graph-mongodb. The following list of veteran_a is not touched, so the two sides of
+    the relation no longer agree. Both stores are read and saved before either is changed."""
+    key = "%d:followers" % FOLLOWED
+    score = redis("social-graph-redis", "ZSCORE", key, str(FOLLOWER)).strip()
+    size = number(redis("social-graph-redis", "ZCARD", key), "ZCARD")
+    found = mongo("social-graph-mongodb", "social-graph", GRAPH_JS +
+                  'var d = c.findOne({user_id: %d}); var e = d ? d.followers.filter(function (f) { return n(f.user_id) == %d; }) : []; '
+                  'print("found=" + JSON.stringify(e.map(function (f) { return {user_id: n(f.user_id), timestamp: n(f.timestamp)}; })));'
+                  % (FOLLOWED, FOLLOWER))
+    line = [x for x in found.splitlines() if x.startswith("found=")]
+    entries = json.loads(line[0][len("found="):]) if line else []
+    if not NO_DOCKER and (not score or len(entries) != 1 or size < 2):
+        raise RuntimeError("veteran_a must follow veteran_b in both stores, and veteran_b needs a second follower "
+                           "(redis score %r, %d followers in redis, mongodb entries %r). Probes T1 and F1 make them. Nothing was changed."
+                           % (score, size, entries))
+    write_json(os.path.join(keep, "follower.json"), {"score": score, "entry": entries[0] if entries else None})
+    redis("social-graph-redis", "ZREM", key, str(FOLLOWER))
+    out = mongo("social-graph-mongodb", "social-graph", GRAPH_JS +
+                'print("modified=" + c.updateOne({user_id: %d}, {$pull: {followers: {user_id: %d}}}).modifiedCount);' % (FOLLOWED, FOLLOWER))
+    if number(out, "modified") != 1 and not NO_DOCKER:
+        raise RuntimeError("expected one changed document in social-graph-mongodb, got: " + out)
+    say("veteran_a removed from the followers of veteran_b in social-graph-redis and social-graph-mongodb (%d followers were in redis)" % size)
+
+
+def undo_drop_follower(keep):
+    old = read_json(os.path.join(keep, "follower.json"))
+    key = "%d:followers" % FOLLOWED
+    if old.get("score"):
+        redis("social-graph-redis", "ZADD", key, "NX", old["score"], str(FOLLOWER))
+    if old.get("entry"):
+        out = mongo("social-graph-mongodb", "social-graph", GRAPH_JS +
+                    'print("restored=" + c.updateOne({user_id: %d, followers: {$not: {$elemMatch: {user_id: %d}}}}, '
+                    '{$push: {followers: {user_id: NumberLong(%d), timestamp: NumberLong("%d")}}}).modifiedCount);'
+                    % (FOLLOWED, FOLLOWER, FOLLOWER, int(old["entry"]["timestamp"])))
+        say("follower written back to social-graph-mongodb (%s)" % out.strip())
+    back = redis("social-graph-redis", "ZSCORE", key, str(FOLLOWER)).strip()
+    say("follower in social-graph-redis again: %s" % ("yes" if back or NO_DOCKER else "NO  <-- CHECK BY HAND"))
+
+
 RECIPES = {
+    "drop_follower": (drop_follower, undo_drop_follower),
     "unique_url_index": (unique_url_index, undo_unique_url_index),
     "edit_password": (edit_password, undo_edit_password),
     "empty_timeline_redis": (empty_timeline_redis, undo_empty_timeline_redis),
@@ -900,14 +979,29 @@ def measure(world):
     return clean
 
 
+def measure_decoy(world):
+    """Apply and revert the harmless second change alone. It is harmless only if no probe changes."""
+    alone = dict(world, changes=[c for c in world["changes"] if c.get("decoy")])
+    if not alone["changes"]:
+        die("%s has no change marked as a decoy" % world["id"])
+    got = apply(alone)
+    after = revert(alone)
+    changed = sorted(set(got["live"]) ^ set(got["before"]))
+    clean = after == got["before"]
+    update_world(world["id"], {"decoy_probes_changed": changed, "decoy_measured_at": now_iso(), "decoy_clean_after_revert": clean})
+    print("\nRESULT for the decoy of %s alone: probes changed: %s   clean again after the revert: %s" % (world["id"], ", ".join(changed) or "none", clean))
+    print("HARMLESS, as it must be." if not changed and clean else "NOT HARMLESS. Do not use this decoy; choose another one.")
+    return not changed and clean
+
+
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
     if cmd == "probe":
         print("\nfailing: " + (", ".join(failing(run_probes(argv[2:]))) or "none"))
     elif cmd == "status":
         print("applied worlds: " + (", ".join(applied_worlds()) or "none"))
-    elif cmd in ("apply", "revert", "measure") and len(argv) == 3:
-        {"apply": apply, "revert": revert, "measure": measure}[cmd](get_world(argv[2]))
+    elif cmd in ("apply", "revert", "measure", "decoy") and len(argv) == 3:
+        {"apply": apply, "revert": revert, "measure": measure, "decoy": measure_decoy}[cmd](get_world(argv[2]))
     else:
         print(__doc__)
         return 2

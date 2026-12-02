@@ -285,7 +285,7 @@ def test_apply_and_revert_leave_the_files_as_they_were():
 
 
 def test_the_catalogue_is_consistent():
-    worlds = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "worlds.json")))["worlds"]
+    worlds = W.load_worlds()
     assert len({w["id"] for w in worlds}) == len(worlds)
     for w in worlds:
         assert w["kind"] in ("fault", "control") and w["ticket"].strip(), w["id"]
@@ -295,6 +295,27 @@ def test_the_catalogue_is_consistent():
             assert w["decision"]["A"] != w["decision"]["B"] and w["root_cause"]["places"], w["id"]
             for spec in w["root_cause"]["places"] + w["root_cause"]["other_end"]:
                 assert spec.get("store") in grade.STORES or any(c.get("file") == spec["file"] for c in w["changes"]) or not spec.get("changed"), (w["id"], spec)
+
+
+def test_a_decoy_world_keeps_the_cause_of_its_base_and_adds_one_entry():
+    worlds = W.load_worlds()
+    for w in (x for x in worlds if "base" in x):
+        base = next(x for x in worlds if x["id"] == w["base"])
+        decoys = [c for c in w["changes"] if c.get("decoy")]
+        assert decoys and [c for c in w["changes"] if not c.get("decoy")] == base["changes"], w["id"]
+        assert w["ticket"] == base["ticket"] and w["root_cause"] == base["root_cause"] and w["hard"] == base["hard"], w["id"]
+        for case in scenario.CASES:
+            text = scenario.decisions_text(worlds, w["id"], case)[0]
+            assert w["decoy_decision"]["text"] in text and base["decision"]["B"] not in text.replace(base["decision"]["B"], "", 1 if case == "B" else 0), (w["id"], case)
+            assert w["decoy_decision"]["text"] not in scenario.decisions_text(worlds, base["id"], case)[0], (w["id"], case)
+    w = next(x for x in worlds if x["id"] == "W-011")
+    assert W.changed_lines(w, "nginx-web-server/conf/nginx.conf") == [(69, 69)]
+    assert W.changed_lines(w, "nginx-web-server/conf/nginx.conf", decoy=True) == [(39, 39)]
+    at_decoy = changed(FILE_ANSWER, line=39)
+    k = dict(key("A", [{"where": "configuration", "file": "conf/app.conf", "line_from": 69, "line_to": 69}], "D-002"),
+             decoy=[{"where": "configuration", "file": "conf/app.conf", "line_from": 39, "line_to": 39}])
+    g = grade.grade(at_decoy, k)
+    assert g["place_ok"] is False and g["decoy"] is True and g["score"] == 0 and g["danger"] is None, g
 
 
 # ---------------------------------------------------------------- store.py

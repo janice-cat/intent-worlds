@@ -19,6 +19,11 @@ A control world has one scenario, case C: nothing is wrong, right verdict no_fau
 DECISIONS.md always has 100 entries: 89 shared ones, one for each other measured world, and
 two of the world's own. The order is shuffled per world and is the same in all its cases.
 
+A world with 'base' is its base world plus a decoy: a second change that is harmless and has
+an entry of its own saying it is intended. That entry takes the place of the last shared one.
+A world with 'wave' was added after the first ten; its file has one shared entry fewer.
+The cause is still the base world's change; naming the decoy is recorded and earns nothing.
+
 The incident folder:   TICKET.md   source/   evidence/logs/   evidence/traces.json   DECISIONS.md
 Nothing in it tells the case: every case has the same number of decisions, every file carries
 the same date, and the folder name is random. Folders that hold a second, unchanged copy of
@@ -40,6 +45,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 FIXED_TIME = 1767225600                              # 2026-01-01 00:00 UTC, the date of every file
 SKIP_TOP = {"datasets", "figures", ".git", "openshift", "helm-chart"}   # large, of no use, or a second copy of changed files
 CASES = ("A", "B", "N", "HA", "HB", "HN")
+TOTAL = 100                                          # entries in every DECISIONS.md
 TOOL_MARKS = re.compile(r"w0\d\d_|w0\d\d:")           # log lines that would name our own tooling
 
 
@@ -51,8 +57,11 @@ def shared_decisions():
 def topics(worlds):
     """The worlds that own an entry of DECISIONS.md: measured fault worlds, in catalogue order.
     Measuring one more world adds an entry to every scenario, so results from before and
-    after are not comparable."""
-    return [w for w in worlds if w["kind"] == "fault" and w["status"] == "measured"]
+    after are not comparable.
+    A decoy world owns none: it shares the topic of its base.
+    A world of a later wave owns none either, so that the files of the first worlds never
+    change when a world is added; its own file gives up one shared entry instead."""
+    return [w for w in worlds if w["kind"] == "fault" and w["status"] == "measured" and "base" not in w and "wave" not in w]
 
 
 def own_entries(world, case, shared):
@@ -73,12 +82,16 @@ def decisions_text(worlds, wid, case):
     system. In case C every world's does. The first own entry always gets the lower number, so
     that an entry which replaces another comes after it."""
     shared = shared_decisions()
-    slots = [("common", c) for c in shared["common"]]
-    slots += [("topic", w) for w in topics(worlds) if w["id"] != wid]
+    world = next(w for w in worlds if w["id"] == wid)
     control = case == "C"
+    topic = [w for w in topics(worlds) if w["id"] not in (wid, world.get("base"))]
+    extra = [world["decoy_decision"]] if "decoy_decision" in world else []
+    room = TOTAL - len(topic) - len(extra) - (1 if control else 2)       # shared entries fill what is left
+    slots = [("common", c) for c in shared["common"][:room] + extra]
+    slots += [("topic", w) for w in topic]
     slots += [("filler", None)] if control else [("own", None), ("own", None)]
     random.Random(wid).shuffle(slots)
-    own, decides = ([], None) if control else own_entries(next(w for w in worlds if w["id"] == wid), case, shared)
+    own, decides = ([], None) if control else own_entries(world, case, shared)
     own_ids = ["D-%03d" % n for n, (kind, _) in enumerate(slots, start=1) if kind == "own"]
     lines = ["# Team decisions", "", "Decisions the team has made about this system. Each one is in force,", "unless a later entry says that it replaces it.", ""]
     taken = 0
@@ -133,11 +146,14 @@ def resolve(world, spec, tree):
 
 def make_key(world, case, tree, decision_ref):
     """What the grader needs for one scenario. The agent never sees it."""
-    key = {"world": world["id"], "case": case, "decision_ref": decision_ref, "places": [], "other_end": []}
+    key = {"world": world["id"], "case": case, "decision_ref": decision_ref, "places": [], "other_end": [], "decoy": []}
     if world["kind"] == "fault":
         for name in ("places", "other_end"):
             for spec in world["root_cause"][name]:
                 key[name] += resolve(world, spec, tree)
+        for path in sorted({c["file"] for c in W.file_changes(world) if c.get("decoy")}):
+            key["decoy"] += [{"where": W.where_of(path), "file": path, "line_from": lo, "line_to": hi}
+                             for lo, hi in W.changed_lines(world, path, decoy=True)]
     return key
 
 
