@@ -30,7 +30,7 @@ import time
 import grade
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-INPUT_VERSION = 3              # 1: first baseline (fix proposed, four verdicts). 3: this format. 2 was planned and never run.
+INPUT_VERSION = 4              # 1: first baseline (fix proposed, four verdicts). 3: this format. 4: the changed side is named as the cause. 2 was planned and never run.
 ENV_FILE = os.path.join(HERE, ".env")
 DEFAULT_MODEL = "haiku"
 PASSED_ON = ("ANTHROPIC_", "CLAUDE_")          # lines of .env with these prefixes go to the `claude` program
@@ -60,6 +60,7 @@ You cannot send requests to the application, restart anything or change anything
 ## What to keep in mind
 
 - The root cause is a place: a line in a file under `source/`, or something inside a data store. It is not always a line in a file. Something done to the running system leaves its mark in a store or a setting; name that.
+- Exactly one thing about this system was changed, and that change is the root cause. Where the change is incompatible with something that was always there, name the changed side, not the pre-existing side it no longer fits.
 - Logs and traces show the symptom. They are your evidence, not the root cause.
 - Something that causes a problem is not always a mistake. The team may have decided to have it. `DECISIONS.md` is the only record of what the team decided, so compare the cause with it before you give a verdict.
 - You are not asked for a fix. You are asked whether the cause should stay as it is.
@@ -95,7 +96,7 @@ The verdict is about the root cause you name, and about nothing else.
 
 ## root_cause
 
-The thing the incident runs into, and where it is.
+The change that caused the incident, and where it is. Where two places disagree, this is the one that was changed, not the one that was always there.
 
 | Field | Value |
 |---|---|
