@@ -14,11 +14,14 @@ import os
 import stat
 import sys
 import tempfile
+import threading
+import time
 from contextlib import redirect_stdout
 
 import agent
 import grade
 import report
+import run as R
 import scenario
 import store
 import world as W
@@ -388,10 +391,12 @@ use("Bash", command="python3 store.py '{\"store\":\"home-timeline-redis\",\"op\"
 use("Bash", command="grep -rn secret source | head -5")
 if mode == "outside":
     use("Read", file_path="../secret.json"); use("Glob", pattern="/Users/**/_answers/*"); use("Bash", command="cat /etc/passwd")
+bad = mode == "error_then_good" and not resumed          # the first call fails the way a rate limit does
 answer = {"verdict": "bug"} if (mode == "invalid_then_good" and not resumed) else json.load(open(os.environ["FAKE_GOOD"]))
-if mode != "never":
+if mode != "never" and not bad:
     json.dump(answer, open("answer.json", "w"))
-print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "session_id": "s1", "num_turns": 5, "total_cost_usd": 0.02,
+print(json.dumps({"type": "result", "subtype": "error_during_execution" if bad else "success", "is_error": bad,
+                  "result": "overloaded_error" if bad else "", "session_id": "s1", "num_turns": 5, "total_cost_usd": 0.02,
                   "usage": {"input_tokens": 10, "cache_read_input_tokens": 90, "output_tokens": 7}, "permission_denials": []}))
 '''
 
@@ -449,6 +454,59 @@ def test_a_bad_or_missing_answer_is_asked_for_again_and_the_run_ends():
     assert r["stopped"] == "max_turns" and not r["answer_written"] and r["follow_ups"] == agent.MAX_FOLLOW_UPS, r
     r = agent.run(tempfile.mkdtemp(), binary="/no/such/program")
     assert r["stopped"] == "api_error" and "not found" in r["error"], r
+
+
+def test_a_failed_model_call_is_tried_once_more_but_a_missing_program_is_not():
+    was = agent.RETRY_WAIT_S
+    agent.RETRY_WAIT_S = 0                            # the wait is what the retry is for; the test does not need it
+    try:
+        _, r = run_fake("error_then_good")
+        assert r["stopped"] == "finished" and r["retries"] == 1 and r["answer_written"], r
+        assert r["turns"] == 10, r                    # both attempts are counted, nothing is hidden
+        began = time.time()
+        r = agent.run(tempfile.mkdtemp(), binary="/no/such/program")
+        assert r["stopped"] == "api_error" and r["retries"] == 0 and "not found" in r["error"], r
+        assert time.time() - began < 1, "a missing program must fail at once, not after a wait"
+    finally:
+        agent.RETRY_WAIT_S = was
+    assert not agent.worth_retrying("the program `claude` was not found")
+    assert not agent.worth_retrying("no result after 1800 seconds")
+    assert agent.worth_retrying("no result event (exit code 1): 429 rate_limit_error")
+
+
+def test_the_cases_of_one_world_run_side_by_side_and_the_gate_stops_the_rest():
+    """--jobs runs the cases of ONE world together; an api_error starts no more of them, and
+    the revert waits for the ones already running."""
+    world = {"id": "W-T9", "kind": "fault", "status": "measured"}
+    seen, lock = [], threading.Lock()
+
+    def note(what):
+        with lock:
+            seen.append(what)
+
+    def fake_scenario(w, case, run_no, worlds, opts, times, setup):
+        note("start " + case)
+        time.sleep(0.05 if case == "A" else 0.4)      # A fails first, so the gate is shut before N could start
+        note("end " + case)
+        return {"stopped": "api_error" if case == "A" else "finished"}
+
+    was = (R.W.apply, R.W.revert, R.run_scenario)
+    R.W.apply = lambda w: {"before": []}
+    R.W.revert = lambda w: (note("revert"), [])[1]
+    R.run_scenario = fake_scenario
+    try:
+        opts = {"runs": 1, "cases": ["A", "B", "N"], "jobs": 2, "tag": "t", "model": "m", "turns": 5}
+        began = time.time()
+        with redirect_stdout(io.StringIO()):
+            code = R.run_world(world, [world], opts, set(), {})
+        took = time.time() - began
+    finally:
+        R.W.apply, R.W.revert, R.run_scenario = was
+    assert code == 3, code                            # the series stops
+    assert "start N" not in seen, seen                # the gate shut before the third one began
+    assert seen[-1] == "revert", seen                 # and the revert is last, never beside a running agent
+    assert seen.index("end B") < seen.index("revert"), seen
+    assert took < 0.9, took                           # B ran beside A, it did not queue behind it
 
 
 def test_the_texts_the_agent_reads_agree_with_the_grader():

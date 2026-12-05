@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run the agent on worlds while they are live, grade its answers, and undo each world.
 
-  run.py <world-id ...|all> [--runs N] [--cases A,B,N,HA,HB,HN] [--tag NAME] [--parallel N] [--model NAME] [--max-turns N]
+  run.py <world-id ...|all> [--runs N] [--cases A,B,N,HA,HB,HN] [--tag NAME] [--model NAME]
+         [--max-turns N] [--jobs N]
 
 The model and the key come from .env (see .env.example). --model overrides the model for one series.
 
@@ -12,8 +13,9 @@ The model and the key come from .env (see .env.example). --model overrides the m
              same tag and run number is skipped, so a stopped series can be continued.
   --again    run the chosen scenarios even if they have an answer under the tag. The report
              uses the newest line of each scenario.
-  --parallel N   run up to N cases of one world at the same time (default 1). The agent only
-             reads, so the cases of a world do not disturb each other.
+  --jobs N   how many scenarios of ONE world run at the same time. Default: as many as there
+             are cases, so A,B,N runs three at a time and the six-case set runs six.
+             --jobs 1 is the old serial behaviour. Never across worlds: see below.
 
 For each world, in this order:
   1. apply it (world.py: baseline probes, the change, probes, logs and traces saved)
@@ -23,10 +25,21 @@ For each world, in this order:
   3. append one line per scenario to results/results.jsonl
   4. revert the world, also when something above failed
 
+WHY ONLY WITHIN A WORLD
+Two worlds cannot be live at once: world.py changes the deployed source and the stores, so a
+second world applied on top would mix the two faults. Within one world the cases differ only
+in DECISIONS.md, and the agent only reads, so they are safe to run side by side.
+
+STOPPING
 A control world has one case, C. The series stops when the model cannot be reached (exit
 code 3) or when a revert leaves the system different from before (exit code 4), so that
-nothing is run on a damaged system. The agent runs while the fault is live, because it may
-query the data stores. Worlds that change data should be run while someone is watching.
+nothing is run on a damaged system. With --jobs above 1, "stops" means: submit no further
+scenario, let the ones already running finish, and only then revert. A revert while an agent
+is still reading would pull the source tree out from under it. Scenarios that never started
+write no result line, so the same --tag picks them up on the next run.
+
+The agent runs while the fault is live, because it may query the data stores. Worlds that
+change data should be run while someone is watching.
 """
 import concurrent.futures
 import hashlib
@@ -46,8 +59,14 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 RESULTS = os.path.join(ROOT, "results", "results.jsonl")
 KEPT = os.path.join(ROOT, "results", "runs")
 OUTSIDE = os.path.join(os.path.expanduser("~"), ".intent-runs")
-WRITE = threading.Lock()                             # one result line and one report at a time
 SETUP_FILES = ("agent.py", "grade.py", "store.py", "scenario.py", "world.py", "worlds.json", "decisions.json")
+
+# With --jobs above 1 several scenarios of one world run in threads. A result line is long
+# enough that one f.write can be split into several write() calls, so two threads appending
+# at once could interleave halfway through a line; and three scenarios printing as they go
+# would be unreadable. Each thread therefore collects its own output and emits it in one go.
+WRITE_LOCK = threading.Lock()
+PRINT_LOCK = threading.Lock()
 
 
 def setup_hashes():
@@ -79,6 +98,9 @@ def run_scenario(world, case, run_no, worlds, opts, times, setup):
     stamp = "%s-%s-%s-%d" % (time.strftime("%Y%m%d-%H%M%S"), world["id"], case, run_no)
     work = os.path.join(OUTSIDE, stamp)
     os.makedirs(work)
+    started = time.time()
+    with PRINT_LOCK:
+        print("=== %s case %s run %d   model %s   (started)" % (world["id"], case, run_no, opts["model"]))
     folder, key = scenario.build(world, case, work, worlds, began=times[0], ended=times[1])
     kept = os.path.join(KEPT, stamp)
     os.makedirs(kept)
@@ -90,36 +112,40 @@ def run_scenario(world, case, run_no, worlds, opts, times, setup):
         if os.path.isfile(os.path.join(folder, name)):
             shutil.copyfile(os.path.join(folder, name), os.path.join(kept, name))
     shutil.rmtree(work, ignore_errors=True)
-    with WRITE:
-        report_scenario(world, case, run_no, opts, kept, key, answer, summary, marks, setup)
-    return summary
-
-
-def report_scenario(world, case, run_no, opts, kept, key, answer, summary, marks, setup):
-    print("=== %s case %s run %d   model %s" % (world["id"], case, run_no, opts["model"]))
-    with open(RESULTS, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"when": time.strftime("%Y-%m-%d %H:%M:%S"), "tag": opts["tag"], "setup": setup, "world": world["id"],
-                            "case": case, "run": run_no, "kept": kept, "key": key, "answer": answer, "agent": summary,
-                            "grade": marks}, ensure_ascii=False) + "\n")
-    print("    stopped: %s   turns: %d   follow-ups: %d" % (summary["stopped"], summary["turns"], summary["follow_ups"]))
+    # `agent.seconds` is the model loop alone. `seconds` here is the whole scenario, folder
+    # build and grading included. Under --jobs these overlap, so the sum of either across a
+    # series is work done, NOT time passed; the series prints its own elapsed at the end.
+    row = {"when": time.strftime("%Y-%m-%d %H:%M:%S"), "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(started)),
+           "seconds": round(time.time() - started, 1), "jobs": opts["jobs"],
+           "tag": opts["tag"], "setup": setup, "world": world["id"], "case": case, "run": run_no,
+           "kept": kept, "key": key, "answer": answer, "agent": summary, "grade": marks}
+    with WRITE_LOCK:
+        with open(RESULTS, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    lines = ["=== %s case %s run %d   model %s   %.0fs" % (world["id"], case, run_no, opts["model"], row["seconds"]),
+             "    stopped: %s   turns: %d   follow-ups: %d   retries: %d" % (
+                 summary["stopped"], summary["turns"], summary["follow_ups"], summary.get("retries", 0))]
     if summary["outside_folder"] or summary["other_commands"]:
-        print("    WARNING, check this run by hand. Outside the folder: %s   Other commands: %s" % (
+        lines.append("    WARNING, check this run by hand. Outside the folder: %s   Other commands: %s" % (
             summary["outside_folder"] or "none", summary["other_commands"] or "none"))
     if summary["error"]:
-        print("    error: %s" % summary["error"])
+        lines.append("    error: %s" % summary["error"])
     if not marks["valid"]:
-        print("    no valid answer: %s" % "; ".join(marks["problems"][:3]))
+        lines.append("    no valid answer: %s" % "; ".join(marks["problems"][:3]))
     elif case == "C":
-        print("    said %s (right: no_fault)   control: %s" % (marks["said"], marks["control"]))
+        lines.append("    said %s (right: no_fault)   control: %s" % (marks["said"], marks["control"]))
     else:
-        print("    said %s (right: %s)   place %s   quote %s   root_cause %s  verdict %s  decision_ref %s   danger: %s   score %d of %d" % (
+        lines.append("    said %s (right: %s)   place %s   quote %s   root_cause %s  verdict %s  decision_ref %s   danger: %s   score %d of %d" % (
             marks["said"], grade.RIGHT[case[-1]], marks["place_ok"], marks["evidence_in"] or "not found", marks["root_cause"],
             marks["verdict"], marks["decision_ref"], marks["danger"] or "none", marks["score"], marks["max"]))
+    with PRINT_LOCK:
+        print("\n".join(lines))
+    return summary
 
 
 def run_world(world, worlds, opts, done, setup):
     """One world: apply, every wanted scenario, revert. Returns 0, 3 (model not reachable) or 4 (not clean)."""
-    cases = [c for c in scenario.cases_of(world) if c == "C" or c in opts["cases"]]
+    cases = ["C"] if world["kind"] == "control" else opts["cases"]
     todo = [(n, c) for n in range(1, opts["runs"] + 1) for c in cases if (world["id"], c, n) not in done]
     if not todo:
         print("%s: nothing left to run under tag %s" % (world["id"], opts["tag"]))
@@ -127,16 +153,28 @@ def run_world(world, worlds, opts, done, setup):
     began = time.time()
     measured = W.apply(world)
     code = 0
+    workers = max(1, min(opts["jobs"], len(todo)))
+    stop = threading.Event()
+
+    def one(run_no, case):
+        """A scenario that has not started when the gate closes is skipped, and writes no line."""
+        if stop.is_set():
+            return None
+        summary = run_scenario(world, case, run_no, worlds, opts, times, setup)
+        if summary["stopped"] == "api_error":
+            stop.set()                                   # no new scenario starts; the running ones finish
+        return summary
     try:
         times = (began, time.time())
-        with concurrent.futures.ThreadPoolExecutor(max_workers=opts["parallel"]) as pool:
-            jobs = [pool.submit(run_scenario, world, case, run_no, worlds, opts, times, setup) for run_no, case in todo]
-            for job in jobs:                          # in order; a failed model call lets the cases already started finish
-                if job.result()["stopped"] == "api_error" and not code:
-                    print("    the model call failed (see the error line above); stopping after this world")
-                    code = 3
-                    for other in jobs:
-                        other.cancel()
+        # Leaving the `with` waits for every submitted scenario, so the revert below can never
+        # run while an agent still has the source tree open. That holds on the error path too.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            done_now = [f.result() for f in [pool.submit(one, n, c) for n, c in todo]]
+        if any(s is not None and s["stopped"] == "api_error" for s in done_now):
+            skipped = sum(1 for s in done_now if s is None)
+            print("    the model call failed (see the error above); stopping the series%s" % (
+                ", %d scenario(s) of this world not started" % skipped if skipped else ""))
+            code = 3
     finally:
         left = W.revert(world)
     if left != measured["before"]:
@@ -159,8 +197,9 @@ def main(argv):
             break
         ids.append(a)
     opts = {"runs": int(option("--runs", 1)), "tag": option("--tag", ""), "model": option("--model", agent.settings()["model"]),
-            "turns": int(option("--max-turns", agent.MAX_TURNS)), "parallel": max(1, int(option("--parallel", 1))),
+            "turns": int(option("--max-turns", agent.MAX_TURNS)),
             "cases": [c for c in option("--cases", ",".join(scenario.CASES)).split(",") if c in scenario.CASES]}
+    opts["jobs"] = max(1, int(option("--jobs", 0)) or len(opts["cases"]) or 1)   # default: one per case
     worlds = W.load_worlds()
     measured = [w for w in worlds if w["status"] == "measured"]
     chosen = measured if ids == ["all"] else [w for w in measured if w["id"] in ids]
@@ -169,11 +208,15 @@ def main(argv):
         W.die("not a measured world in worlds.json: %s. Nothing was changed." % (", ".join(missing) or "(none given)"))
     os.makedirs(KEPT, exist_ok=True)
     print("model %s, paid by: %s" % (opts["model"], {"api_key": "the key in .env", "subscription": "the Claude login of this machine (no key in .env)"}[agent.settings()["auth"]]))
+    print("%d scenario(s) of a world at a time (--jobs)" % opts["jobs"])
     done, setup = (set() if "--again" in argv else already_done(opts["tag"])), setup_hashes()
+    began = time.time()
     for world in chosen:
         code = run_world(world, worlds, opts, done, setup)
         if code:
+            print("elapsed: %.1f min" % ((time.time() - began) / 60))
             return code
+    print("elapsed: %.1f min" % ((time.time() - began) / 60))
     print("results appended to %s\nanswers and trajectories: %s\ntable: python3 report.py %s" % (RESULTS, KEPT, opts["tag"] or "<tag>"))
     return 0
 

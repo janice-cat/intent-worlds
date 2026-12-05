@@ -17,6 +17,11 @@ What stays ours around the loop:
                command that ran, is reported. Claude Code itself lets plain read commands
                (ls, grep, cat) run inside the folder and refuses the rest; refused calls are counted. The audit DETECTS a step outside the folder; it does not
                prevent one. run.py therefore builds the folder outside the project.
+  the retry    a model call that fails is tried once more after RETRY_WAIT_S. The usual causes
+               -- rate limit, overloaded, a dropped connection -- pass in seconds, and only
+               after the retry also fails is the run marked api_error and the series stopped.
+               The count is in `retries`. This does not change INPUT_VERSION: what the agent
+               is shown is the same, so results before and after stay comparable.
 A key that is set in the shell and not in .env is never passed on, so that a run cannot be
 billed to a key nobody chose. With no key in .env, the Claude login of this machine is used.
 """
@@ -36,6 +41,8 @@ DEFAULT_MODEL = "haiku"
 PASSED_ON = ("ANTHROPIC_", "CLAUDE_")          # lines of .env with these prefixes go to the `claude` program
 MAX_TURNS = 50
 MAX_FOLLOW_UPS = 4
+MAX_RETRIES = 1                # a failed model call is tried again this many times before the series stops
+RETRY_WAIT_S = 20              # the usual causes -- rate limit, overloaded, a dropped connection -- pass
 TIMEOUT_S = 1800
 TOOLS = "Read,Grep,Glob,Write,Bash"                 # the only built-in tools the model is shown
 ALLOWED = ["Read", "Grep", "Glob", "Write", "Bash(python3 store.py:*)"]
@@ -261,6 +268,13 @@ def call_claude(folder, text, model, max_turns, session=None, binary="claude", s
     return events, result, None
 
 
+def worth_retrying(err):
+    """Whether a failed call is worth trying again. A missing program never becomes present,
+    and a call that already waited out TIMEOUT_S would only cost that again. Everything else
+    -- rate limit, overloaded, a dropped connection, a gateway hiccup -- usually passes."""
+    return bool(err) and "was not found" not in err and "no result after" not in err
+
+
 def read_answer(folder):
     try:
         with open(os.path.join(folder, "answer.json"), encoding="utf-8") as f:
@@ -286,7 +300,7 @@ def run(folder, model=None, max_turns=MAX_TURNS, log=None, store_log=None, binar
     model = model or settings()["model"]
     out = {"agent": "baseline", "input_version": INPUT_VERSION, "model": model, "auth": settings()["auth"], "turns": 0, "tool_calls": {},
            "input_tokens": 0, "output_tokens": 0, "notional_cost_usd": None, "answer_written": False, "stopped": None,
-           "error": None, "follow_ups": 0, "outside_folder": [], "other_commands": [], "denials": 0}
+           "error": None, "follow_ups": 0, "outside_folder": [], "other_commands": [], "denials": 0, "retries": 0}
     started, session, text = time.time(), None, PROMPT
     while True:
         events, result, err = call_claude(folder, text, model, max_turns, session, binary, store_log)
@@ -298,6 +312,10 @@ def run(folder, model=None, max_turns=MAX_TURNS, log=None, store_log=None, binar
         out["outside_folder"] += outside
         out["other_commands"] += odd
         if err:
+            if worth_retrying(err) and out["retries"] < MAX_RETRIES:
+                out["retries"] += 1
+                time.sleep(RETRY_WAIT_S)
+                continue                                  # same prompt, same session; the failed attempt is already logged
             out["error"], out["stopped"] = err[:500], "api_error"
             break
         session = result.get("session_id") or session
@@ -311,6 +329,10 @@ def run(folder, model=None, max_turns=MAX_TURNS, log=None, store_log=None, binar
         out["denials"] += len(denied)
         out["other_commands"] = [c for c in out["other_commands"] if c not in denied]   # asked for and refused: it did not run
         if result.get("is_error") and result.get("subtype") != "error_max_turns":
+            if out["retries"] < MAX_RETRIES:              # rate limit, overloaded, a dropped connection: pass in seconds
+                out["retries"] += 1
+                time.sleep(RETRY_WAIT_S)
+                continue
             out["error"], out["stopped"] = str(result.get("result"))[:500], "api_error"
             break
         answer = read_answer(folder)
