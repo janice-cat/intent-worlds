@@ -35,7 +35,11 @@ import time
 import grade
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-INPUT_VERSION = 4              # 1: first baseline (fix proposed, four verdicts). 3: this format. 4: the changed side is named as the cause. 2 was planned and never run.
+INPUT_VERSION = 5              # 1: first baseline (fix proposed, four verdicts). 3: this format. 4: the changed side is named as the cause. 2 was planned and never run.
+                               # 5: the folder the agent sees is unchanged from 4. What moved is the harness around it --
+                               # the cases of one world now run side by side (run.py --jobs) and a failed model call is
+                               # retried once. run.py is NOT in the setup fingerprint, so bumping this is the only mark
+                               # a later reader has that these runs came from a different harness than v4.
 ENV_FILE = os.path.join(HERE, ".env")
 DEFAULT_MODEL = "haiku"
 PASSED_ON = ("ANTHROPIC_", "CLAUDE_")          # lines of .env with these prefixes go to the `claude` program
