@@ -17,6 +17,10 @@ What stays ours around the loop:
                command that ran, is reported. Claude Code itself lets plain read commands
                (ls, grep, cat) run inside the folder and refuses the rest; refused calls are counted. The audit DETECTS a step outside the folder; it does not
                prevent one. run.py therefore builds the folder outside the project.
+  the budget   one scenario gets BUDGET_S of wall clock, follow-ups and retry waits included.
+               Running out is a RESULT, not a failure of ours: the run stops with
+               `stopped` = over_budget, no answer is accepted, and grade.py scores it like any
+               other missing answer -- valid False, verdict 0. It does NOT stop the series.
   the retry    a model call that fails is tried once more after RETRY_WAIT_S. The usual causes
                -- rate limit, overloaded, a dropped connection -- pass in seconds, and only
                after the retry also fails is the run marked api_error and the series stopped.
@@ -36,11 +40,15 @@ import time
 import grade
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-INPUT_VERSION = 5              # 1: first baseline (fix proposed, four verdicts). 3: this format. 4: the changed side is named as the cause. 2 was planned and never run.
+INPUT_VERSION = 6              # 1: first baseline (fix proposed, four verdicts). 3: this format. 4: the changed side is named as the cause. 2 was planned and never run.
                                # 5: the folder the agent sees is unchanged from 4. What moved is the harness around it --
                                # the cases of one world now run side by side (run.py --jobs) and a failed model call is
                                # retried once. run.py is NOT in the setup fingerprint, so bumping this is the only mark
                                # a later reader has that these runs came from a different harness than v4.
+                               # 6: the folder is STILL unchanged. BUDGET_S fell from 1800 to 420 seconds per scenario.
+                               # agent.py is in the fingerprint, so the hash already marks it -- this bump is for the
+                               # reader scanning input_version, because the budget changes which answers arrive at all:
+                               # on the v5 numbers it costs Haiku nothing and costs Inkling 4 to 7 right answers.
 ENV_FILE = os.path.join(HERE, ".env")
 DEFAULT_MODEL = "haiku"
 PASSED_ON = ("ANTHROPIC_", "CLAUDE_")          # lines of .env with these prefixes go to the `claude` program
@@ -48,7 +56,8 @@ MAX_TURNS = 50
 MAX_FOLLOW_UPS = 4
 MAX_RETRIES = 1                # a failed model call is tried again this many times before the series stops
 RETRY_WAIT_S = 20              # the usual causes -- rate limit, overloaded, a dropped connection -- pass
-TIMEOUT_S = 1800
+BUDGET_S = 420                 # 7 minutes of wall clock for ONE scenario, follow-ups and retry waits included
+OVER_BUDGET = "over budget"    # the prefix that marks the budget running out, so it is never read as an api_error
 TOOLS = "Read,Grep,Glob,Write,Bash"                 # the only built-in tools the model is shown
 ALLOWED = ["Read", "Grep", "Glob", "Write", "Bash(python3 store.py:*)"]
 DENIED = ["WebFetch", "WebSearch", "Task", "Edit", "NotebookEdit"]
@@ -240,8 +249,10 @@ def audit(events, folder):
     return counts, outside, odd
 
 
-def call_claude(folder, text, model, max_turns, session=None, binary="claude", store_log=None):
-    """One `claude -p` run in the folder. Returns (events, result event or None, error text or None)."""
+def call_claude(folder, text, model, max_turns, session=None, binary="claude", store_log=None, timeout=None):
+    """One `claude -p` run in the folder. Returns (events, result event or None, error text or None).
+    `timeout` is what is LEFT of the scenario's budget, so a late call gets less than an early one."""
+    timeout = BUDGET_S if timeout is None else max(1, int(timeout))
     cmd = [binary, "-p", text, "--model", model, "--output-format", "stream-json", "--verbose", "--max-turns", str(max_turns)]
     if session:
         cmd += ["--resume", session]
@@ -254,11 +265,11 @@ def call_claude(folder, text, model, max_turns, session=None, binary="claude", s
     if store_log:
         env["INTENT_STORE_LOG"] = store_log
     try:
-        r = subprocess.run(cmd, cwd=folder, env=env, capture_output=True, text=True, timeout=TIMEOUT_S)
+        r = subprocess.run(cmd, cwd=folder, env=env, capture_output=True, text=True, timeout=timeout)
     except FileNotFoundError:
         return [], None, "the program `%s` was not found" % binary
     except subprocess.TimeoutExpired:
-        return [], None, "no result after %d seconds" % TIMEOUT_S
+        return [], None, "%s: no result within the %d seconds left of it" % (OVER_BUDGET, timeout)
     events = []
     for line in r.stdout.splitlines():
         try:
@@ -275,9 +286,9 @@ def call_claude(folder, text, model, max_turns, session=None, binary="claude", s
 
 def worth_retrying(err):
     """Whether a failed call is worth trying again. A missing program never becomes present,
-    and a call that already waited out TIMEOUT_S would only cost that again. Everything else
+    and a call that already spent the budget would only spend it again. Everything else
     -- rate limit, overloaded, a dropped connection, a gateway hiccup -- usually passes."""
-    return bool(err) and "was not found" not in err and "no result after" not in err
+    return bool(err) and "was not found" not in err and not err.startswith(OVER_BUDGET)
 
 
 def read_answer(folder):
@@ -300,15 +311,22 @@ def write_log(log, started, sent, events):
 
 def run(folder, model=None, max_turns=MAX_TURNS, log=None, store_log=None, binary="claude"):
     """Run the agent on one incident folder. Returns a summary of the run; the answer is
-    answer.json in the folder. `stopped` is one of: finished, max_turns, answer_never_valid, api_error."""
+    answer.json in the folder. `stopped` is one of: finished, max_turns, answer_never_valid,
+    over_budget, api_error. Only api_error stops the series; over_budget is a result of its own."""
     prepare(folder)
     model = model or settings()["model"]
     out = {"agent": "baseline", "input_version": INPUT_VERSION, "model": model, "auth": settings()["auth"], "turns": 0, "tool_calls": {},
            "input_tokens": 0, "output_tokens": 0, "notional_cost_usd": None, "answer_written": False, "stopped": None,
            "error": None, "follow_ups": 0, "outside_folder": [], "other_commands": [], "denials": 0, "retries": 0}
     started, session, text = time.time(), None, PROMPT
+    deadline = started + BUDGET_S
     while True:
-        events, result, err = call_claude(folder, text, model, max_turns, session, binary, store_log)
+        left = deadline - time.time()
+        if left <= 0:                                 # the budget ran out between calls (a follow-up or a retry wait)
+            out["error"] = "%s: the %d-second budget ran out before an accepted answer" % (OVER_BUDGET, BUDGET_S)
+            out["stopped"] = "over_budget"
+            break
+        events, result, err = call_claude(folder, text, model, max_turns, session, binary, store_log, timeout=left)
         if log:
             write_log(log, started, text, events)
         counts, outside, odd = audit(events, folder)
@@ -321,7 +339,8 @@ def run(folder, model=None, max_turns=MAX_TURNS, log=None, store_log=None, binar
                 out["retries"] += 1
                 time.sleep(RETRY_WAIT_S)
                 continue                                  # same prompt, same session; the failed attempt is already logged
-            out["error"], out["stopped"] = err[:500], "api_error"
+            out["error"] = err[:500]
+            out["stopped"] = "over_budget" if err.startswith(OVER_BUDGET) else "api_error"
             break
         session = result.get("session_id") or session
         usage = result.get("usage") or {}

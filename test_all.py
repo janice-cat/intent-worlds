@@ -470,8 +470,29 @@ def test_a_failed_model_call_is_tried_once_more_but_a_missing_program_is_not():
     finally:
         agent.RETRY_WAIT_S = was
     assert not agent.worth_retrying("the program `claude` was not found")
-    assert not agent.worth_retrying("no result after 1800 seconds")
+    assert not agent.worth_retrying("over budget: no result within the 420 seconds left of it")
     assert agent.worth_retrying("no result event (exit code 1): 429 rate_limit_error")
+
+
+def test_running_out_of_budget_is_recorded_and_scored_as_wrong_but_does_not_stop_the_series():
+    """The budget running out is a RESULT. It is named in `stopped`, it is deliberately NOT an
+    api_error (run.py's gate keys on that word), it is not retried, and the answer that never
+    arrived is graded like any other missing answer: not valid, verdict 0, score 0."""
+    was = agent.BUDGET_S
+    agent.BUDGET_S = 0
+    try:
+        began = time.time()
+        r = agent.run(tempfile.mkdtemp(), binary="/no/such/program")
+        assert r["stopped"] == "over_budget", r       # not api_error: the series must keep going
+        assert r["retries"] == 0 and not r["answer_written"] and "budget" in r["error"], r
+        assert time.time() - began < 1, "an exhausted budget must not start a call at all"
+    finally:
+        agent.BUDGET_S = was
+    assert not agent.worth_retrying(agent.OVER_BUDGET + ": no result within the 3 seconds left of it")
+    key = {"world": "W-001", "case": "A", "decision_ref": "", "places": [], "other_end": [], "decoy": []}
+    g = grade.grade(None, key)
+    assert g["valid"] is False and g["verdict"] == 0 and g["score"] == 0, g
+    assert grade.grade(None, dict(key, case="C"))["control"] == "no_answer"
 
 
 def test_the_cases_of_one_world_run_side_by_side_and_the_gate_stops_the_rest():

@@ -60,6 +60,7 @@ def main(argv):
         print("no results under tag %r in %s" % (args[0], RESULTS))
         return 1
     grades = {k: x["grade"] for k, x in rows.items()}
+    stops = {k: (x["agent"] or {}).get("stopped") for k, x in rows.items()}
     worlds = sorted({w for w, _, _ in rows})
     runs = sorted({r for _, _, r in rows})
     print("tag %s: %d scenario runs, %d worlds, %d run(s) each.  %s" % (
@@ -93,6 +94,11 @@ def main(argv):
     row("named the other end of the conflict", lambda p: of(sum(1 for g in p if g["other_end"]), len(p)))
     row("named the harmless second change", lambda p: of(sum(1 for g in p if g.get("decoy")), len(p)))
     row("no valid answer", lambda p: of(sum(1 for g in p if not g["valid"]), len(p)))
+
+    def stopped(letters):
+        return [s for (_, c, _), s in stops.items() if c == letters]
+    print("  %-38s %s" % ("  of those, ran out of budget", "".join(
+        "%-11s" % of(sum(1 for s in stopped(c) if s == "over_budget"), len(stopped(c))) for c in columns)))
     if len(runs) > 1:
         print("  both right, run by run:                " + "".join(
             "%-11s" % " ".join(str(sum(g["verdict"] for (_, cc, r), g in grades.items() if cc == c and r == n)) for n in runs) for c in columns))
