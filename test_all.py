@@ -562,6 +562,158 @@ def test_the_report_prints_from_result_lines():
     assert "BOTH RIGHT, of all cases               0 of 2     2 of 2     2 of 2" in text, text
 
 
+# ---------------------------------------------------------------- agent.py, the two-stage agent
+
+QUOTE = "E11000 duplicate key error collection: url-shorten index: expanded_url_1"
+FINDING = {"where": "data_store", "file": None, "line": None, "store": "url-shorten-mongodb",
+           "what": "A unique index on expanded_url rejects a second row for the same link.",
+           "evidence": QUOTE, "message": "The index refuses the second row."}
+VERDICT = {"verdict": "keep", "decision_ref": "D-008", "why": "D-008 asks for one row per long URL."}
+
+FAKE_TWO = r"""#!/usr/bin/env python3
+# a stand-in for `claude -p` that knows which of the two stages it has been called for
+import json, os, sys
+a = sys.argv[1:]
+mode, resumed, prompt = os.environ["FAKE_MODE"], "--resume" in a, a[1]
+tools = a[a.index("--tools") + 1]
+stage = "locate" if "finding.json" in prompt else "adjudicate"
+open(os.environ["FAKE_TRACE"], "a").write(stage + "\n")
+if stage == "locate":
+    assert tools == "Read,Grep,Glob,Write,Bash", tools
+    assert not os.path.exists("DECISIONS.md"), "stage 1 was given the decisions"
+    assert resumed or ("TICKET.md" in prompt and "FINDING_FORMAT.md" in prompt)
+else:
+    assert tools == "Write", tools                     # no reading tool: it cannot go and look
+    assert os.path.exists("DECISIONS.md"), "the decisions were not put back"
+    assert resumed or ("D-008" in prompt and "url-shorten-mongodb" in prompt)
+    assert "TICKET" not in prompt and "evidence/" not in prompt, "stage 2 was shown the symptom"
+print(json.dumps({"type": "system", "subtype": "init", "session_id": "s1"}))
+f = json.load(open(os.environ["FAKE_FINDING"]))
+v = json.load(open(os.environ["FAKE_VERDICT"]))
+if mode == "bad_quote_then_good" and stage == "locate" and not resumed:
+    f = dict(f, evidence="a quote that is nowhere in this folder at all")
+if mode == "bad_finding" and stage == "locate":
+    f = {"where": "data_store"}
+if mode == "no_fault":
+    f = {"where": "none", "file": None, "line": None, "store": None, "what": "Nothing was changed.",
+         "evidence": "", "message": "The system looks healthy."}
+if mode == "stage2_bad" and stage == "adjudicate":
+    v = dict(v, decision_ref="")
+if stage == "locate":
+    json.dump(f, open("finding.json", "w"))
+else:
+    json.dump(v, open("verdict.json", "w"))
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "", "session_id": "s1",
+                  "num_turns": 4 if stage == "adjudicate" else 9, "total_cost_usd": 0.01,
+                  "usage": {"input_tokens": 10, "cache_read_input_tokens": 90, "output_tokens": 7},
+                  "permission_denials": []}))
+"""
+
+
+def run_fake_two(mode):
+    """One two-stage run against the fake. Returns (folder, summary, the stages that were called)."""
+    top = tempfile.mkdtemp()
+    agent.ENV_FILE = os.path.join(top, ".env")
+    with open(agent.ENV_FILE, "w") as f:
+        f.write("INTENT_AGENT=two-stage\n")
+    folder = os.path.join(top, "incident-x")
+    os.makedirs(os.path.join(folder, "evidence", "logs"))
+    with open(os.path.join(folder, "evidence", "logs", "url-shorten.log"), "w") as f:
+        f.write("2026-11-21 10:00:01 WARN %s\n" % QUOTE)
+    with open(os.path.join(folder, "DECISIONS.md"), "w") as f:
+        f.write("## D-008 One row per long URL\nThe url-shorten store keeps one row for each distinct long URL.\n")
+    with open(os.path.join(folder, "TICKET.md"), "w") as f:
+        f.write("Posting a link that somebody already posted fails.\n")
+    fake = os.path.join(top, "fake_claude")
+    with open(fake, "w") as f:
+        f.write(FAKE_TWO)
+    os.chmod(fake, os.stat(fake).st_mode | stat.S_IEXEC)
+    for name, obj in (("FAKE_FINDING", FINDING), ("FAKE_VERDICT", VERDICT)):
+        path = os.path.join(top, name + ".json")
+        with open(path, "w") as f:
+            json.dump(obj, f)
+        os.environ[name] = path
+    trace = os.path.join(top, "trace.txt")
+    os.environ.update(FAKE_MODE=mode, FAKE_TRACE=trace, FAKE_EXPECT_KEY="", FAKE_EXPECT_MODEL="haiku")
+    summary = agent.run(folder, log=folder + ".log.jsonl", binary=fake)
+    stages = open(trace).read().split() if os.path.isfile(trace) else []
+    return folder, summary, stages
+
+
+def test_the_two_stage_agent_builds_one_answer_out_of_two_calls():
+    """Stage 1 names the place, stage 2 gives the verdict, and agent.py writes answer.json from
+    both. The row carries the same fields as a baseline row, plus which agent ran."""
+    folder, r, stages = run_fake_two("good")
+    assert stages == ["locate", "adjudicate"], stages
+    assert r["agent"] == "two-stage" and r["stopped"] == "finished" and r["answer_written"], r
+    assert r["stage_turns"] == {"locate": 9, "adjudicate": 4} and r["turns"] == 13, r
+    assert r["input_tokens"] == 200 and r["follow_ups"] == 0 and r["retries"] == 0, r
+    answer = agent.read_answer(folder)
+    assert grade.validate(answer, folder) == [], answer
+    assert answer["verdict"] == "keep" and answer["decision_ref"] == "D-008", answer
+    assert answer["root_cause"]["store"] == "url-shorten-mongodb" and answer["evidence"] == QUOTE, answer
+    assert "D-008 asks for one row" in answer["message"], answer      # both stages are in the message
+    assert sorted(answer) == ["decision_ref", "evidence", "message", "root_cause", "verdict"], answer
+
+
+def test_stage_one_cannot_read_the_decisions_and_stage_two_cannot_read_the_folder():
+    """The two halves of the split are enforced in code, not asked for in the prompt: DECISIONS.md
+    is taken out of the folder for stage 1, and stage 2 is given Write and no reading tool. The
+    fake asserts both from the inside; here we check the file is back for run.py to keep."""
+    folder, r, _ = run_fake_two("good")
+    assert r["stopped"] == "finished", r
+    assert os.path.isfile(os.path.join(folder, "DECISIONS.md")), "DECISIONS.md was not put back"
+    assert agent.ADJUDICATE_ALLOWED == ["Write"] and "Read" not in agent.ADJUDICATE_TOOLS
+
+
+def test_the_guard_sends_a_finding_back_when_its_quote_is_nowhere():
+    folder, r, stages = run_fake_two("bad_quote_then_good")
+    assert r["stopped"] == "finished" and r["follow_ups"] == 1, r
+    assert stages == ["locate", "locate", "adjudicate"], stages
+    sent = [json.loads(line)["sent"] for line in open(folder + ".log.jsonl") if '"sent"' in line[:30]]
+    assert "quote in evidence is not in this folder" in sent[1], sent[1]
+
+
+def test_a_stage_that_never_passes_ends_the_run_without_an_answer():
+    folder, r, stages = run_fake_two("bad_finding")
+    assert r["stopped"] == "answer_never_valid" and not r["answer_written"], r
+    assert stages == ["locate", "locate"], stages              # stage 2 is never reached
+    assert agent.read_answer(folder) is None
+    _, r, stages = run_fake_two("stage2_bad")
+    assert r["stopped"] == "answer_never_valid" and not r["answer_written"], r
+    assert stages == ["locate", "adjudicate", "adjudicate"], stages
+    assert "needs decision_ref" in r["error"], r
+
+
+def test_a_healthy_system_is_answered_by_stage_one_alone():
+    """where "none" is a complete answer: there is nothing for stage 2 to judge, so it is not called."""
+    folder, r, stages = run_fake_two("no_fault")
+    assert stages == ["locate"], stages
+    assert r["stopped"] == "finished" and r["answer_written"], r
+    a = agent.read_answer(folder)
+    assert a["verdict"] == "no_fault" and a["root_cause"] is None and a["decision_ref"] == "", a
+    assert grade.validate(a, folder) == [], a
+
+
+def test_the_guards_are_the_grader_rules_and_nothing_else():
+    """check_finding puts the place through grade.py's own rules, so a finding that passes cannot
+    fail the answer format later; check_verdict holds the verdict and decision_ref together."""
+    assert agent.check_finding(FINDING, None) == []
+    assert "unknown field colour" in agent.check_finding(dict(FINDING, colour="red"), None)
+    assert "missing field store" in agent.check_finding({k: v for k, v in FINDING.items() if k != "store"}, None)
+    assert agent.check_finding(dict(FINDING, evidence="short"), None), "a 5-character quote must not pass"
+    assert agent.check_finding(FINDING, tempfile.mkdtemp()), "a quote that is in no file must not pass"
+    assert agent.check_finding(dict(FINDING, where="nowhere"), None), "where must be one of the four, or none"
+    assert agent.check_verdict(VERDICT) == []
+    assert agent.check_verdict(dict(VERDICT, verdict="no_fault")), "no_fault is not stage 2's to give"
+    assert agent.check_verdict(dict(VERDICT, decision_ref="")), "keep needs an entry"
+    assert agent.check_verdict({"verdict": "needs_review", "decision_ref": "D-008", "why": "x"}), "needs_review cites none"
+    assert agent.check_verdict({"verdict": "needs_review", "decision_ref": "", "why": "nothing covers it"}) == []
+    assert agent.assemble(FINDING, VERDICT)["root_cause"]["where"] == "data_store"
+    assert agent.place_text(FINDING).startswith("Something inside the data store")
+    assert "TICKET" not in agent.place_text(FINDING)
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in globals().items() if n.startswith("test_") and callable(f)]
     failed = 0

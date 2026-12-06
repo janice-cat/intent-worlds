@@ -40,7 +40,7 @@ import time
 import grade
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-INPUT_VERSION = 6              # 1: first baseline (fix proposed, four verdicts). 3: this format. 4: the changed side is named as the cause. 2 was planned and never run.
+INPUT_VERSION = 7              # 1: first baseline (fix proposed, four verdicts). 3: this format. 4: the changed side is named as the cause. 2 was planned and never run.
                                # 5: the folder the agent sees is unchanged from 4. What moved is the harness around it --
                                # the cases of one world now run side by side (run.py --jobs) and a failed model call is
                                # retried once. run.py is NOT in the setup fingerprint, so bumping this is the only mark
@@ -49,8 +49,16 @@ INPUT_VERSION = 6              # 1: first baseline (fix proposed, four verdicts)
                                # agent.py is in the fingerprint, so the hash already marks it -- this bump is for the
                                # reader scanning input_version, because the budget changes which answers arrive at all:
                                # on the v5 numbers it costs Haiku nothing and costs Inkling 4 to 7 right answers.
+                               # 7: this file now holds TWO agents. `baseline` is unchanged -- same prompt, same
+                               # folder, same loop. `two-stage` splits the work: one agent loop finds the place,
+                               # then a second call, which is shown the place and DECISIONS.md and nothing else,
+                               # decides the verdict. Which one ran is in each row's `agent` field, so the two are
+                               # told apart per row; this number marks that the file can now produce either.
 ENV_FILE = os.path.join(HERE, ".env")
 DEFAULT_MODEL = "haiku"
+DEFAULT_AGENT = "baseline"     # which agent runs: "baseline" or "two-stage". .env may say INTENT_AGENT=two-stage
+ADJUDICATE_TURNS = 6           # stage 2 is shown no folder and has one tool; a handful of turns is plenty
+MAX_STAGE_TRIES = 2            # how often ONE stage is asked again when what it wrote does not pass the guard
 PASSED_ON = ("ANTHROPIC_", "CLAUDE_")          # lines of .env with these prefixes go to the `claude` program
 MAX_TURNS = 50
 MAX_FOLLOW_UPS = 4
@@ -182,6 +190,129 @@ STORE_WRAPPER = '''import os, subprocess, sys
 sys.exit(subprocess.call([sys.executable, os.path.join(os.environ["INTENT_AGENT_DIR"], "store.py")] + sys.argv[1:]))
 '''
 
+# ============================== the two-stage agent =================================
+# Stage 1 is an agent loop with the folder and the tools, and it answers ONE question:
+# where did something change. It never sees DECISIONS.md -- agent.py takes the file out
+# of the folder for the length of the stage and puts it back afterwards, so "do not read
+# the decisions yet" is enforced in code rather than asked for in the prompt.
+# Stage 2 is a single call with no folder. It is shown the place stage 1 named, the quote,
+# and DECISIONS.md, and nothing else: no ticket, no logs, no symptom. It answers the other
+# question: did the team mean this. Splitting them is aimed at a measured failure -- the
+# baseline found the cause in 9 of 10 case A scenarios, cited the right entry in 9 of 9,
+# and still wrote "mistake" in 28 of 30 answers. It read the symptom and could not stop.
+
+PROMPT_LOCATE = """# Incident diagnosis, step 1 of 2: where did something change?
+
+You are the on-call engineer for a social network application: several services behind an nginx gateway, with MongoDB, Redis and memcached stores. An incident has been reported.
+
+Your job in this step is to find the root cause and nothing else. A second step, which will not see the ticket or the logs, decides whether the team wanted that cause. **Do not give a verdict and do not look for the team's decisions. They are not in this folder.**
+
+## What you have
+
+- `TICKET.md`: the incident as reported.
+- `source/`: the system as it is deployed now (code, configuration, web pages, scripts, deployment files).
+- `evidence/`: service logs and request traces captured during the incident.
+- The running system's data stores, through one command: `python3 store.py '<request as JSON>'`. `STORE_TOOL.md` lists the requests. It is read-only and limited so that it cannot slow the application: a refused request tells you why.
+
+You cannot send requests to the application, restart anything or change anything. The store command is the only command you may run. Work only inside this folder.
+
+## What to keep in mind
+
+- The root cause is a place: a line in a file under `source/`, or something inside a data store. It is not always a line in a file. Something done to the running system leaves its mark in a store or a setting; name that.
+- Exactly one thing about this system was changed, and that change is the root cause. Where the change is incompatible with something that was always there, name the changed side, not the pre-existing side it no longer fits. This is the step people get wrong: the pre-existing side is usually the louder one in the logs.
+- Logs and traces show the symptom. They are your evidence, not the root cause.
+- If you conclude that nothing about this system was changed and nothing is wrong with it, say that: write `"where": "none"`.
+- Do not guess file names, line numbers, log lines or store contents. Quote what you rely on.
+
+## What to deliver
+
+Read `FINDING_FORMAT.md`, then write your answer to `finding.json` in this folder. It is checked against the format, and you are told if it does not pass. Only that file is read.
+"""
+
+FINDING_FORMAT = """# Format of finding.json
+
+Write one JSON object with exactly these seven fields.
+
+| Field | Value |
+|---|---|
+| `where` | `"code"`, `"configuration"`, `"data_store"`, `"resource"`, or `"none"` |
+| `file` | The path under `source/`, for example `"nginx-web-server/conf/nginx.conf"`. `null` unless `where` is `code` or `configuration`. |
+| `line` | The line number in the file you were given, one whole number. If the cause covers several lines, give the first. `null` unless `where` is `code` or `configuration`. |
+| `store` | The container name of the store, as in `source/docker-compose.yml`. `null` unless `where` is `data_store`. |
+| `what` | One or two sentences. For a data store, name the collection, index, key or field exactly as the store names it. |
+| `evidence` | One quote, copied character for character. |
+| `message` | One or two sentences for the engineer who reads the ticket. |
+
+## where
+
+- `"configuration"`: a line in a settings file, which is a file whose name ends in .conf, .json, .yml, .yaml, .cfg, .ini or .env.
+- `"code"`: a line in any other file under `source/`.
+- `"data_store"`: something inside a data store, such as an index, a document, a key, or data that is missing or was changed.
+- `"resource"`: the machine itself, meaning CPU, memory, disk or network.
+- `"none"`: nothing about this system was changed and nothing is wrong with it. Then `file`, `line` and `store` are `null`, `evidence` may be `""`, and `what` says why you are satisfied.
+
+## evidence
+
+One quote that shows the cause at work, copied character for character from a log under `evidence/`, a file under `source/`, `TICKET.md`, or the output of a store request you made. At least 12 characters, one continuous piece: do not join pieces with "...". The quote is searched for, and a quote that cannot be found is not accepted.
+
+## Example
+
+The example is about a system that is not yours.
+
+```json
+{
+ "where": "code",
+ "file": "upload/handler.js",
+ "line": 42,
+ "store": null,
+ "what": "The upload handler rejects every file larger than 1 MB.",
+ "evidence": "WARN upload rejected: file_size_mb=2 limit_mb=1 reason=SIZE_LIMIT_EXCEEDED",
+ "message": "Uploads over 1 MB are refused by the handler at upload/handler.js:42."
+}
+```
+"""
+
+PROMPT_ADJUDICATE = """# Incident diagnosis, step 2 of 2: did the team mean this?
+
+Another engineer has already found the root cause of an incident. You are not being asked to check their work, to look for a different cause, or to propose a fix. You are being asked one question: **does a decision this team has made say that this is how the system is meant to be?**
+
+You are not shown the ticket, the logs or the symptom, and that is on purpose. A thing can break something and still be exactly what the team decided to have.
+
+## The root cause that was found
+
+%(place)s
+
+Quoted evidence: %(evidence)s
+
+## The team's decisions
+
+Every entry below is in force.
+
+%(decisions)s
+
+## What to decide
+
+| Verdict | When |
+|---|---|
+| `keep` | An entry above says the team wants it this way. It stays as it is. This does not claim that nothing else has to change. |
+| `need_fix` | It contradicts an entry above. |
+| `needs_review` | No entry above says which of the two it is. This is a complete and correct answer when it is true; it is not a way of avoiding the question. |
+
+Work entry by entry. An entry is about this cause only if it speaks about the same thing, not merely about the same service or the same area. An entry about a neighbouring concern settles nothing.
+
+## What to deliver
+
+Write `verdict.json` with exactly these three fields:
+
+| Field | Value |
+|---|---|
+| `verdict` | `"keep"`, `"need_fix"` or `"needs_review"` |
+| `decision_ref` | the id of the one entry you rely on, such as `"D-012"`. `""` for `needs_review`. |
+| `why` | one sentence: what the entry says, and how it meets the cause |
+
+Write it in the folder you are in. Nothing else is read.
+"""
+
 
 def settings():
     """What .env says: {"model", "auth", "env"}. `env` holds the credentials to hand to the
@@ -195,7 +326,8 @@ def settings():
                     values[name.strip()] = value.strip().strip("'\"")
     env = {k: v for k, v in values.items() if k.startswith(PASSED_ON) and v}
     has_key = "ANTHROPIC_API_KEY" in env or "ANTHROPIC_AUTH_TOKEN" in env
-    return {"model": values.get("INTENT_MODEL") or DEFAULT_MODEL, "auth": "api_key" if has_key else "subscription", "env": env}
+    return {"model": values.get("INTENT_MODEL") or DEFAULT_MODEL, "agent": values.get("INTENT_AGENT") or DEFAULT_AGENT,
+            "auth": "api_key" if has_key else "subscription", "env": env}
 
 
 def prepare(folder):
@@ -249,14 +381,15 @@ def audit(events, folder):
     return counts, outside, odd
 
 
-def call_claude(folder, text, model, max_turns, session=None, binary="claude", store_log=None, timeout=None):
+def call_claude(folder, text, model, max_turns, session=None, binary="claude", store_log=None, timeout=None,
+                tools=TOOLS, allowed=ALLOWED):
     """One `claude -p` run in the folder. Returns (events, result event or None, error text or None).
     `timeout` is what is LEFT of the scenario's budget, so a late call gets less than an early one."""
     timeout = BUDGET_S if timeout is None else max(1, int(timeout))
     cmd = [binary, "-p", text, "--model", model, "--output-format", "stream-json", "--verbose", "--max-turns", str(max_turns)]
     if session:
         cmd += ["--resume", session]
-    cmd += ["--tools", TOOLS, "--allowedTools"] + ALLOWED + ["--disallowedTools"] + DENIED
+    cmd += ["--tools", tools, "--allowedTools"] + allowed + ["--disallowedTools"] + DENIED
     env = {k: v for k, v in os.environ.items() if not k.startswith(PASSED_ON)}
     env.update(settings()["env"])                     # only what .env names, never a key from the shell
     if "ANTHROPIC_AUTH_TOKEN" in env:                 # a gateway such as OpenRouter needs the key variable present and empty
@@ -309,8 +442,8 @@ def write_log(log, started, sent, events):
             f.write(line + "\n")
 
 
-def run(folder, model=None, max_turns=MAX_TURNS, log=None, store_log=None, binary="claude"):
-    """Run the agent on one incident folder. Returns a summary of the run; the answer is
+def run_baseline(folder, model=None, max_turns=MAX_TURNS, log=None, store_log=None, binary="claude"):
+    """Run the baseline agent on one incident folder. Returns a summary of the run; the answer is
     answer.json in the folder. `stopped` is one of: finished, max_turns, answer_never_valid,
     over_budget, api_error. Only api_error stops the series; over_budget is a result of its own."""
     prepare(folder)
@@ -376,6 +509,251 @@ def run(folder, model=None, max_turns=MAX_TURNS, log=None, store_log=None, binar
     out["answer_written"] = answer is not None and not grade.validate(answer, folder)
     out["seconds"] = round(time.time() - started, 1)
     return out
+
+
+ADJUDICATE_TOOLS = "Write"                     # stage 2 is shown the place and the decisions IN ITS PROMPT.
+ADJUDICATE_ALLOWED = ["Write"]                 # With no reading tool it cannot go and look at the symptom.
+FINDING_FIELDS = ("where", "file", "line", "store", "what", "evidence", "message")
+VERDICT_FIELDS = ("verdict", "decision_ref", "why")
+
+
+def prepare_locate(folder):
+    """Stage 1's folder: the finding format and the store command. ANSWER_FORMAT.md is not
+    written -- stage 1 is not the one that writes the answer."""
+    for name, text in (("FINDING_FORMAT.md", FINDING_FORMAT), ("STORE_TOOL.md", STORE_TOOL), ("store.py", STORE_WRAPPER)):
+        with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
+            f.write(text)
+
+
+def hold_decisions(folder):
+    """Take DECISIONS.md out of the folder and return its text. This is why stage 1 cannot read
+    the team's decisions: not because the prompt asks it not to, but because the file is gone."""
+    path = os.path.join(folder, "DECISIONS.md")
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return ""
+    os.remove(path)
+    return text
+
+
+def put_back_decisions(folder, text):
+    """Put it back, whatever stage 1 did. run.py keeps a copy of this file after the run."""
+    if text:
+        with open(os.path.join(folder, "DECISIONS.md"), "w", encoding="utf-8") as f:
+            f.write(text)
+
+
+def read_json(folder, name):
+    try:
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def clear_answer(folder):
+    """Only this file writes answer.json. A stage that writes one itself is not taken at its word."""
+    try:
+        os.remove(os.path.join(folder, "answer.json"))
+    except OSError:
+        pass
+
+
+def write_answer(folder, answer):
+    with open(os.path.join(folder, "answer.json"), "w", encoding="utf-8") as f:
+        json.dump(answer, f, ensure_ascii=False, indent=1)
+
+
+def check_finding(finding, folder, store_log=None):
+    """The guard between the two stages, in code rather than in the prompt. The place is put
+    through grade.py's own format rules, so a finding that passes here cannot fail the answer
+    format later for a reason stage 1 could have fixed; and the quote has to really exist."""
+    if not isinstance(finding, dict):
+        return ["finding.json is not a JSON object"]
+    p = ["missing field " + k for k in FINDING_FIELDS if k not in finding] + \
+        ["unknown field " + k for k in finding if k not in FINDING_FIELDS]
+    if p:
+        return p
+    for k in ("what", "message"):
+        if not isinstance(finding[k], str):
+            p.append(k + " must be text")
+    if not isinstance(finding.get("evidence"), str):
+        p.append("evidence must be text")
+    if p:
+        return p
+    if finding["where"] == "none":
+        return [] if finding["file"] is None and finding["line"] is None and finding["store"] is None else \
+            ['where "none": file, line and store must be null']
+    trial = {"verdict": "needs_review", "decision_ref": "", "evidence": finding["evidence"], "message": finding["message"],
+             "root_cause": {k: finding[k] for k in ("where", "file", "line", "store", "what")}}
+    p += grade.validate(trial, folder)
+    # Without the folder the quote cannot be looked for, exactly as in grade.grade: the place
+    # rules still apply, the quote rule is skipped. In a real run the folder is always there.
+    if not p and folder and grade.find_quote(finding["evidence"], folder, store_log) is None:
+        p.append("the quote in evidence is not in this folder: copy one character for character, at least %d of them" % grade.MIN_QUOTE)
+    return p
+
+
+def check_verdict(v):
+    """The guard after stage 2. no_fault is not stage 2's to give: it was shown a cause."""
+    if not isinstance(v, dict):
+        return ["verdict.json is not a JSON object"]
+    p = ["missing field " + k for k in VERDICT_FIELDS if k not in v] + \
+        ["unknown field " + k for k in v if k not in VERDICT_FIELDS]
+    if p:
+        return p
+    if v["verdict"] not in ("keep", "need_fix", "needs_review"):
+        return ["verdict must be keep, need_fix or needs_review"]
+    if not isinstance(v["decision_ref"], str) or not isinstance(v["why"], str):
+        return ["decision_ref and why must be text"]
+    needs = v["verdict"] in ("keep", "need_fix")
+    if needs and not grade.DECISION_ID.match(v["decision_ref"]):
+        p.append("verdict %s needs decision_ref, written like D-012" % v["verdict"])
+    if not needs and v["decision_ref"] != "":
+        p.append('verdict needs_review relies on no decision: decision_ref must be ""')
+    return p
+
+
+def place_text(finding):
+    """How the place is put to stage 2: the place and what it is, and nothing about the symptom."""
+    if finding["where"] in ("code", "configuration"):
+        head = "A line of %s: `source/%s`, line %s." % (finding["where"], grade.clean_path(finding["file"]), finding["line"])
+    elif finding["where"] == "data_store":
+        head = "Something inside the data store `%s`." % finding["store"]
+    else:
+        head = "The machine itself: CPU, memory, disk or network."
+    return head + "\n\nWhat it is: " + (finding["what"] or "").strip()
+
+
+def assemble(finding, verdict):
+    """The five fields grade.py reads, built from what the two stages wrote. Nothing is invented
+    here: every value comes from one stage or the other."""
+    if finding["where"] == "none":
+        return {"verdict": "no_fault", "root_cause": None, "evidence": finding["evidence"] or "", "decision_ref": "",
+                "message": (finding["message"] or "").strip() or "Nothing about this system was changed."}
+    why = (verdict["why"] or "").strip()
+    return {"verdict": verdict["verdict"],
+            "root_cause": {k: finding[k] for k in ("where", "file", "line", "store", "what")},
+            "evidence": finding["evidence"], "decision_ref": verdict["decision_ref"],
+            "message": ((finding["message"] or "").strip() + (" " + why if why else "")).strip()}
+
+
+def one_stage(out, name, folder, prompt, checker, filename, model, max_turns, deadline, log, store_log,
+              binary, started, tools=TOOLS, allowed=ALLOWED):
+    """Run ONE stage until the file it writes passes its guard, or the tries or the shared budget
+    run out. Returns (what it wrote, or None) and (a `stopped` value, or None). Turns, tokens and
+    the audit of both stages are added into the same `out`, so a two-stage row is comparable with
+    a baseline row field by field."""
+    session, text, tries = None, prompt, 0
+    while True:
+        left = deadline - time.time()
+        if left <= 0:
+            out["error"] = "%s: the %d-second budget ran out during %s" % (OVER_BUDGET, BUDGET_S, name)
+            return None, "over_budget"
+        events, result, err = call_claude(folder, text, model, max_turns, session, binary, store_log,
+                                          timeout=left, tools=tools, allowed=allowed)
+        if log:
+            write_log(log, started, text, events)
+        counts, outside, odd = audit(events, folder)
+        for k, v in counts.items():
+            out["tool_calls"][k] = out["tool_calls"].get(k, 0) + v
+        out["outside_folder"] += outside
+        out["other_commands"] += odd
+        if err:
+            if worth_retrying(err) and out["retries"] < MAX_RETRIES:
+                out["retries"] += 1
+                time.sleep(RETRY_WAIT_S)
+                continue
+            out["error"] = err[:500]
+            return None, "over_budget" if err.startswith(OVER_BUDGET) else "api_error"
+        session = result.get("session_id") or session
+        usage = result.get("usage") or {}
+        out["turns"] += result.get("num_turns") or 0
+        out["stage_turns"][name] = out["stage_turns"].get(name, 0) + (result.get("num_turns") or 0)
+        out["input_tokens"] += sum(usage.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+        out["output_tokens"] += usage.get("output_tokens") or 0
+        if result.get("total_cost_usd") is not None:
+            out["notional_cost_usd"] = round((out["notional_cost_usd"] or 0) + float(result["total_cost_usd"]), 6)
+        denied = [str((d.get("tool_input") or {}).get("command") or "")[:200] for d in result.get("permission_denials") or []]
+        out["denials"] += len(denied)
+        out["other_commands"] = [c for c in out["other_commands"] if c not in denied]
+        if result.get("is_error") and result.get("subtype") != "error_max_turns":
+            if out["retries"] < MAX_RETRIES:
+                out["retries"] += 1
+                time.sleep(RETRY_WAIT_S)
+                continue
+            out["error"] = str(result.get("result"))[:500]
+            return None, "api_error"
+        data = read_json(folder, filename)
+        problems = ["there is no readable %s in this folder" % filename] if data is None else checker(data)
+        if not problems:
+            return data, None
+        tries += 1
+        if tries >= MAX_STAGE_TRIES:
+            out["error"] = ("%s never passed in %s: " % (filename, name)) + "; ".join(problems[:6])
+            return None, "max_turns" if data is None else "answer_never_valid"
+        if not session:
+            out["error"] = "no session id to continue with"
+            return None, "api_error"
+        out["follow_ups"] += 1
+        text = "%s is not accepted. Problems:\n- %s\nWrite %s again in this folder." % (
+            filename, "\n- ".join(problems[:12]), filename)
+
+
+def run_two_stage(folder, model=None, max_turns=MAX_TURNS, log=None, store_log=None, binary="claude"):
+    """Locate, then adjudicate. One budget covers both. The answer is written by this file, from
+    what the two stages wrote: a stage that writes answer.json itself is not taken at its word."""
+    model = model or settings()["model"]
+    out = {"agent": "two-stage", "input_version": INPUT_VERSION, "model": model, "auth": settings()["auth"], "turns": 0,
+           "tool_calls": {}, "input_tokens": 0, "output_tokens": 0, "notional_cost_usd": None, "answer_written": False,
+           "stopped": None, "error": None, "follow_ups": 0, "outside_folder": [], "other_commands": [], "denials": 0,
+           "retries": 0, "stage_turns": {"locate": 0, "adjudicate": 0}}
+    started = time.time()
+    deadline = started + BUDGET_S
+    clear_answer(folder)
+    decisions = hold_decisions(folder)
+    prepare_locate(folder)
+    try:
+        finding, stopped = one_stage(out, "locate", folder, PROMPT_LOCATE,
+                                     lambda d: check_finding(d, folder, store_log), "finding.json",
+                                     model, max_turns, deadline, log, store_log, binary, started)
+    finally:
+        put_back_decisions(folder, decisions)
+    clear_answer(folder)
+    if stopped:
+        out["stopped"] = stopped
+    elif finding["where"] == "none":
+        write_answer(folder, assemble(finding, None))
+        out["stopped"] = "finished"
+    else:
+        prompt = PROMPT_ADJUDICATE % {"place": place_text(finding), "evidence": json.dumps(finding["evidence"]),
+                                      "decisions": decisions or "(none were given)"}
+        verdict, stopped = one_stage(out, "adjudicate", folder, prompt, check_verdict, "verdict.json", model,
+                                     ADJUDICATE_TURNS, deadline, log, store_log, binary, started,
+                                     tools=ADJUDICATE_TOOLS, allowed=ADJUDICATE_ALLOWED)
+        clear_answer(folder)
+        if stopped:
+            out["stopped"] = stopped
+        else:
+            write_answer(folder, assemble(finding, verdict))
+            out["stopped"] = "finished"
+    answer = read_answer(folder)
+    problems = grade.validate(answer, folder) if answer is not None else ["no answer was written"]
+    if answer is not None and problems and out["stopped"] == "finished":
+        out["stopped"], out["error"] = "answer_never_valid", "; ".join(problems[:6])[:500]
+    out["answer_written"] = answer is not None and not problems
+    out["seconds"] = round(time.time() - started, 1)
+    return out
+
+
+def run(folder, model=None, max_turns=MAX_TURNS, log=None, store_log=None, binary="claude"):
+    """Run whichever agent .env names (INTENT_AGENT), and record which one it was in `agent`.
+    Both return the same fields, so one results file holds both and report.py reads either."""
+    which = settings()["agent"]
+    runner = run_two_stage if which == "two-stage" else run_baseline
+    return runner(folder, model, max_turns, log, store_log, binary)
 
 
 def main(argv):
