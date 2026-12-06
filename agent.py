@@ -20,8 +20,9 @@ What stays ours around the loop:
   the retry    a model call that fails is tried once more after RETRY_WAIT_S. The usual causes
                -- rate limit, overloaded, a dropped connection -- pass in seconds, and only
                after the retry also fails is the run marked api_error and the series stopped.
-               The count is in `retries`. This does not change INPUT_VERSION: what the agent
-               is shown is the same, so results before and after stay comparable.
+               The count is in `retries`. What the agent is SHOWN is unchanged from v4; the
+               bump to INPUT_VERSION 5 marks the harness around it, not the folder, because
+               run.py is not in run.py's SETUP_FILES and would otherwise leave no trace.
 A key that is set in the shell and not in .env is never passed on, so that a run cannot be
 billed to a key nobody chose. With no key in .env, the Claude login of this machine is used.
 """
