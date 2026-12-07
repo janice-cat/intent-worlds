@@ -714,6 +714,40 @@ def test_the_guards_are_the_grader_rules_and_nothing_else():
     assert "TICKET" not in agent.place_text(FINDING)
 
 
+
+def test_the_result_records_the_settings_a_run_was_given_without_the_secrets():
+    """A run's context window and base URL must leave a trace. .env is gitignored and is deleted
+    after a run, so without this nobody can tell afterwards what a run was handed. The values of
+    credentials must NOT be in that trace: results.jsonl is copied around and pasted into reports."""
+    with tempfile.TemporaryDirectory() as d:
+        env = os.path.join(d, ".env")
+        with open(env, "w", encoding="utf-8") as f:
+            f.write("INTENT_MODEL=claude-haiku-4-5\n"
+                    "ANTHROPIC_API_KEY=sk-ant-SECRETVALUE\n"
+                    "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-SECRETVALUE\n"
+                    "ANTHROPIC_BASE_URL=https://example.invalid/api\n"
+                    "CLAUDE_CODE_MAX_CONTEXT_TOKENS=65536\n"
+                    "CLAUDE_CODE_MAX_OUTPUT_TOKENS=8000\n")
+        was = agent.ENV_FILE
+        agent.ENV_FILE = env
+        try:
+            rec = agent.recorded_env()
+        finally:
+            agent.ENV_FILE = was
+
+    # the settings that explain a run are kept, with their values
+    assert rec.get("CLAUDE_CODE_MAX_CONTEXT_TOKENS") == "65536", "the context window is recorded: %r" % rec
+    assert rec.get("CLAUDE_CODE_MAX_OUTPUT_TOKENS") == "8000", "the output cap is recorded: %r" % rec
+    assert rec.get("ANTHROPIC_BASE_URL") == "https://example.invalid/api", "the base url is recorded: %r" % rec
+
+    # the credentials are named but never valued
+    assert rec.get("ANTHROPIC_API_KEY") == "set", "the api key is not valued: %r" % rec
+    assert rec.get("CLAUDE_CODE_OAUTH_TOKEN") == "set", "the oauth token is not valued: %r" % rec
+    assert "SECRETVALUE" not in json.dumps(rec), "no secret survives anywhere in the record: %r" % rec
+
+    # INTENT_MODEL is not handed to the program, so it is not in here; it is the `model` field
+    assert "INTENT_MODEL" not in rec, "INTENT_MODEL is recorded as `model`, not as env: %r" % rec
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in globals().items() if n.startswith("test_") and callable(f)]
     failed = 0

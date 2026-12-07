@@ -41,6 +41,11 @@ import grade
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 INPUT_VERSION = 7              # 1: first baseline (fix proposed, four verdicts). 3: this format. 4: the changed side is named as the cause. 2 was planned and never run.
+                               # 5: the harness (jobs, retry). 6: BUDGET_S 1800 -> 420. 7: two agents in one file.
+                               # 8 was "locate is told to search before it reads". Measured on 5 scenarios (tag v8grep): 0/25 against
+                               # 5/25, and W-004 A fell from a full 5 to 0. Reverted; 8 is retired rather than reused, so that the
+                               # v8grep rows keep their meaning. What the agent is shown is v7 again, but agent.py's hash differs
+                               # from the v7two45 runs because of the env recording below, which the agent never sees.
                                # 5: the folder the agent sees is unchanged from 4. What moved is the harness around it --
                                # the cases of one world now run side by side (run.py --jobs) and a failed model call is
                                # retried once. run.py is NOT in the setup fingerprint, so bumping this is the only mark
@@ -330,6 +335,32 @@ def settings():
             "auth": "api_key" if has_key else "subscription", "env": env}
 
 
+SECRET_WORDS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL")   # a name ENDING in one of these is a credential
+
+
+def looks_secret(name, value):
+    """Whether this setting is a credential, so that its value is never written to a result.
+
+    The name is matched on its LAST word, not anywhere in it: CLAUDE_CODE_MAX_CONTEXT_TOKENS ends
+    in TOKENS, not TOKEN, and it is the one setting we most need recorded. The value test is the
+    safety net for a name nobody foresaw -- a key we have never seen still never reaches a file."""
+    if name.upper().rsplit("_", 1)[-1] in SECRET_WORDS:
+        return True
+    return value.startswith("sk-") or (len(value) >= 40 and " " not in value and "://" not in value)
+
+
+def recorded_env():
+    """The settings handed to the `claude` program, for the result line: the name of every one, and
+    the value of every one that is not a credential. A credential is written as "set", so a reader
+    can tell it was there without the secret ever reaching results.jsonl.
+
+    Without this a run's context window, base URL and output cap leave NO trace: .env is gitignored
+    and is deleted after a run, and `setup` hashes only the project's own files. Two runs of the
+    same model and the same input_version could be given different windows and nothing would say so.
+    """
+    return {k: ("set" if looks_secret(k, v) else v) for k, v in sorted(settings()["env"].items())}
+
+
 def prepare(folder):
     """Put the answer format, the store command and its description into the incident folder."""
     for name, text in (("ANSWER_FORMAT.md", ANSWER_FORMAT), ("STORE_TOOL.md", STORE_TOOL), ("store.py", STORE_WRAPPER)):
@@ -448,7 +479,8 @@ def run_baseline(folder, model=None, max_turns=MAX_TURNS, log=None, store_log=No
     over_budget, api_error. Only api_error stops the series; over_budget is a result of its own."""
     prepare(folder)
     model = model or settings()["model"]
-    out = {"agent": "baseline", "input_version": INPUT_VERSION, "model": model, "auth": settings()["auth"], "turns": 0, "tool_calls": {},
+    out = {"agent": "baseline", "input_version": INPUT_VERSION, "model": model, "auth": settings()["auth"],
+           "env": recorded_env(), "turns": 0, "tool_calls": {},
            "input_tokens": 0, "output_tokens": 0, "notional_cost_usd": None, "answer_written": False, "stopped": None,
            "error": None, "follow_ups": 0, "outside_folder": [], "other_commands": [], "denials": 0, "retries": 0}
     started, session, text = time.time(), None, PROMPT
@@ -706,7 +738,8 @@ def run_two_stage(folder, model=None, max_turns=MAX_TURNS, log=None, store_log=N
     """Locate, then adjudicate. One budget covers both. The answer is written by this file, from
     what the two stages wrote: a stage that writes answer.json itself is not taken at its word."""
     model = model or settings()["model"]
-    out = {"agent": "two-stage", "input_version": INPUT_VERSION, "model": model, "auth": settings()["auth"], "turns": 0,
+    out = {"agent": "two-stage", "input_version": INPUT_VERSION, "model": model, "auth": settings()["auth"],
+           "env": recorded_env(), "turns": 0,
            "tool_calls": {}, "input_tokens": 0, "output_tokens": 0, "notional_cost_usd": None, "answer_written": False,
            "stopped": None, "error": None, "follow_ups": 0, "outside_folder": [], "other_commands": [], "denials": 0,
            "retries": 0, "stage_turns": {"locate": 0, "adjudicate": 0}}
