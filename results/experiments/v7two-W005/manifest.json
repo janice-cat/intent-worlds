@@ -35,8 +35,8 @@
     "haiku"
   ],
   "model_served": [],
-  "note": null,
-  "parent": null,
+  "note": "variance: three runs of every scenario of W-005",
+  "parent": "v7two",
   "runs_per_scenario": [
     1,
     2,

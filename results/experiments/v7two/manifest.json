@@ -36,8 +36,8 @@
     "haiku"
   ],
   "model_served": [],
-  "note": null,
-  "parent": null,
+  "note": "v7two45's code, served by claude-haiku-5-5",
+  "parent": "v7two45",
   "runs_per_scenario": [
     1
   ],

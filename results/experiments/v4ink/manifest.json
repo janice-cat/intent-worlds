@@ -34,8 +34,8 @@
     "thinkingmachines/Inkling-2-Small"
   ],
   "model_served": [],
-  "note": null,
-  "parent": null,
+  "note": "v4base's code, served by Inkling-2-Small instead of Haiku",
+  "parent": "v4base",
   "runs_per_scenario": [
     1
   ],

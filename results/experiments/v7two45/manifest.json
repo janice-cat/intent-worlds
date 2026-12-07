@@ -36,8 +36,8 @@
     "claude-haiku-4-5"
   ],
   "model_served": [],
-  "note": null,
-  "parent": null,
+  "note": "input_version 7: two agents in one file, locate then adjudicate. The budget was cut from 1800s to 420s at v6.",
+  "parent": "v5",
   "runs_per_scenario": [
     1
   ],

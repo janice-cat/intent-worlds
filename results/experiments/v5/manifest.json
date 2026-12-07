@@ -36,8 +36,8 @@
     "claude-haiku-4-5"
   ],
   "model_served": [],
-  "note": null,
-  "parent": null,
+  "note": "input_version 5: harness only (run.py --jobs, one retry). The folder the agent sees is unchanged from 4.",
+  "parent": "v4base",
   "runs_per_scenario": [
     1
   ],

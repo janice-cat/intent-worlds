@@ -34,8 +34,8 @@
     "claude-haiku-4-5"
   ],
   "model_served": [],
-  "note": null,
-  "parent": null,
+  "note": "input_version 4: the prompt names the changed side as the cause",
+  "parent": "dev1",
   "runs_per_scenario": [
     1
   ],

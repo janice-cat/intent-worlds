@@ -16,7 +16,7 @@
   "code_at_materialization": {
     "git": {
       "branch": "parallel-cases",
-      "commit": "63c0d756b1f97d33e7f55622e5df88e7df85419a",
+      "commit": "9033f1efac0176e2ada4771ad38e799bd078273e",
       "dirty": true
     },
     "module_sha256": {
@@ -40,8 +40,8 @@
     "claude-haiku-4-5"
   ],
   "model_served": [],
-  "note": null,
-  "parent": null,
+  "note": "W-014 including the hard cases HA, HB, HN",
+  "parent": "dev1",
   "runs_per_scenario": [
     1
   ],

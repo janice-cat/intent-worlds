@@ -35,8 +35,8 @@
     "claude-haiku-4-5"
   ],
   "model_served": [],
-  "note": null,
-  "parent": null,
+  "note": "variance: three runs of every scenario of W-003, W-004, W-005",
+  "parent": "v5",
   "runs_per_scenario": [
     1,
     2,

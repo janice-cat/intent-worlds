@@ -35,8 +35,8 @@
     "thinkingmachines/Inkling-2-Small"
   ],
   "model_served": [],
-  "note": null,
-  "parent": null,
+  "note": "variance: three runs of every scenario of W-005, W-006, W-010",
+  "parent": "v5ink",
   "runs_per_scenario": [
     1,
     2,

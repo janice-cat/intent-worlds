@@ -36,8 +36,8 @@
     "thinkingmachines/Inkling-2-Small"
   ],
   "model_served": [],
-  "note": null,
-  "parent": null,
+  "note": "v4ink under the v5 harness",
+  "parent": "v4ink",
   "runs_per_scenario": [
     1
   ],

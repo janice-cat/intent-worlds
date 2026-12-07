@@ -35,8 +35,8 @@
     "claude-haiku-4-5"
   ],
   "model_served": [],
-  "note": null,
-  "parent": null,
+  "note": "six-scenario check of the v5 harness, W-003 and W-005",
+  "parent": "v5",
   "runs_per_scenario": [
     1
   ],

@@ -34,7 +34,7 @@
     "claude-haiku-4-5"
   ],
   "model_served": [],
-  "note": null,
+  "note": "input_version 3: the answer format we still use",
   "parent": null,
   "runs_per_scenario": [
     1

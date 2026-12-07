@@ -33,8 +33,8 @@
     "claude-haiku-4-5"
   ],
   "model_served": [],
-  "note": null,
-  "parent": null,
+  "note": "input_version 8: locate told to search before it reads. 0/25 against v7's 5/25 on the same five scenarios; reverted and retired.",
+  "parent": "v7two45",
   "runs_per_scenario": [
     1
   ],
