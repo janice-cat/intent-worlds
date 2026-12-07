@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run the agent on worlds while they are live, grade its answers, and undo each world.
 
-  run.py <world-id ...|all> [--runs N] [--cases A,B,N,HA,HB,HN] [--tag NAME] [--model NAME]
-         [--max-turns N] [--jobs N]
+  run.py <world-id ...|all> [--runs N] [--cases A,B,N,HA,HB,HN] [--tag NAME] [--parallel N]
+         [--model NAME] [--max-turns N]
 
 The model and the key come from .env (see .env.example). --model overrides the model for one series.
 
@@ -13,9 +13,9 @@ The model and the key come from .env (see .env.example). --model overrides the m
              same tag and run number is skipped, so a stopped series can be continued.
   --again    run the chosen scenarios even if they have an answer under the tag. The report
              uses the newest line of each scenario.
-  --jobs N   how many scenarios of ONE world run at the same time. Default: as many as there
-             are cases, so A,B,N runs three at a time and the six-case set runs six.
-             --jobs 1 is the old serial behaviour. Never across worlds: see below.
+  --parallel N   how many cases of ONE world run at the same time (default 1). The agent
+             only reads, so the cases of a world do not disturb each other. Never across
+             worlds: see below. `--jobs` is still accepted and means the same thing.
 
 For each world, in this order:
   1. apply it (world.py: baseline probes, the change, probes, logs and traces saved)
@@ -33,7 +33,7 @@ in DECISIONS.md, and the agent only reads, so they are safe to run side by side.
 STOPPING
 A control world has one case, C. The series stops when the model cannot be reached (exit
 code 3) or when a revert leaves the system different from before (exit code 4), so that
-nothing is run on a damaged system. With --jobs above 1, "stops" means: submit no further
+nothing is run on a damaged system. With --parallel above 1, "stops" means: submit no further
 scenario, let the ones already running finish, and only then revert. A revert while an agent
 is still reading would pull the source tree out from under it. Scenarios that never started
 write no result line, so the same --tag picks them up on the next run.
@@ -61,7 +61,7 @@ KEPT = os.path.join(ROOT, "results", "runs")
 OUTSIDE = os.path.join(os.path.expanduser("~"), ".intent-runs")
 SETUP_FILES = ("agent.py", "grade.py", "store.py", "scenario.py", "world.py", "worlds.json", "decisions.json")
 
-# With --jobs above 1 several scenarios of one world run in threads. A result line is long
+# With --parallel above 1 several cases of one world run in threads. A result line is long
 # enough that one f.write can be split into several write() calls, so two threads appending
 # at once could interleave halfway through a line; and three scenarios printing as they go
 # would be unreadable. Each thread therefore collects its own output and emits it in one go.
@@ -113,10 +113,10 @@ def run_scenario(world, case, run_no, worlds, opts, times, setup):
             shutil.copyfile(os.path.join(folder, name), os.path.join(kept, name))
     shutil.rmtree(work, ignore_errors=True)
     # `agent.seconds` is the model loop alone. `seconds` here is the whole scenario, folder
-    # build and grading included. Under --jobs these overlap, so the sum of either across a
+    # build and grading included. Under --parallel these overlap, so the sum of either across a
     # series is work done, NOT time passed; the series prints its own elapsed at the end.
     row = {"when": time.strftime("%Y-%m-%d %H:%M:%S"), "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(started)),
-           "seconds": round(time.time() - started, 1), "jobs": opts["jobs"],
+           "seconds": round(time.time() - started, 1), "parallel": opts["parallel"],
            "tag": opts["tag"], "setup": setup, "world": world["id"], "case": case, "run": run_no,
            "kept": kept, "key": key, "answer": answer, "agent": summary, "grade": marks}
     with WRITE_LOCK:
@@ -145,7 +145,7 @@ def run_scenario(world, case, run_no, worlds, opts, times, setup):
 
 def run_world(world, worlds, opts, done, setup):
     """One world: apply, every wanted scenario, revert. Returns 0, 3 (model not reachable) or 4 (not clean)."""
-    cases = ["C"] if world["kind"] == "control" else opts["cases"]
+    cases = [c for c in scenario.cases_of(world) if c == "C" or c in opts["cases"]]
     todo = [(n, c) for n in range(1, opts["runs"] + 1) for c in cases if (world["id"], c, n) not in done]
     if not todo:
         print("%s: nothing left to run under tag %s" % (world["id"], opts["tag"]))
@@ -153,7 +153,7 @@ def run_world(world, worlds, opts, done, setup):
     began = time.time()
     measured = W.apply(world)
     code = 0
-    workers = max(1, min(opts["jobs"], len(todo)))
+    workers = max(1, min(opts["parallel"], len(todo)))
     stop = threading.Event()
 
     def one(run_no, case):
@@ -199,7 +199,9 @@ def main(argv):
     opts = {"runs": int(option("--runs", 1)), "tag": option("--tag", ""), "model": option("--model", agent.settings()["model"]),
             "turns": int(option("--max-turns", agent.MAX_TURNS)),
             "cases": [c for c in option("--cases", ",".join(scenario.CASES)).split(",") if c in scenario.CASES]}
-    opts["jobs"] = max(1, int(option("--jobs", 0)) or len(opts["cases"]) or 1)   # default: one per case
+    # Norah's name and Norah's default (1). `--jobs` was ours and still works, so the
+    # commands written down in our notes keep running.
+    opts["parallel"] = max(1, int(option("--parallel", 0)) or int(option("--jobs", 0)) or 1)
     worlds = W.load_worlds()
     measured = [w for w in worlds if w["status"] == "measured"]
     chosen = measured if ids == ["all"] else [w for w in measured if w["id"] in ids]
@@ -208,7 +210,7 @@ def main(argv):
         W.die("not a measured world in worlds.json: %s. Nothing was changed." % (", ".join(missing) or "(none given)"))
     os.makedirs(KEPT, exist_ok=True)
     print("model %s, paid by: %s" % (opts["model"], {"api_key": "the key in .env", "subscription": "the Claude login of this machine (no key in .env)"}[agent.settings()["auth"]]))
-    print("%d scenario(s) of a world at a time (--jobs)" % opts["jobs"])
+    print("%d case(s) of a world at a time (--parallel)" % opts["parallel"])
     done, setup = (set() if "--again" in argv else already_done(opts["tag"])), setup_hashes()
     began = time.time()
     for world in chosen:

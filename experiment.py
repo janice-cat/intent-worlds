@@ -111,7 +111,7 @@ def build_manifest(tag, rows, setups, parent, note):
         "model_served": distinct(agents, lambda a: a.get("served") or None),
         "auth": distinct(agents, lambda a: a.get("auth")),
         "env": distinct(agents, lambda a: a.get("env") or None),
-        "jobs": distinct(rows, lambda r: r.get("jobs")),
+        "parallel": distinct(rows, lambda r: r.get("parallel", r.get("jobs"))),
         "setup_fingerprints": [json.loads(s) for s in sorted(setups)],
         "first_started": min(r["started"] for r in rows) if all("started" in r for r in rows) else None,
         "last_finished": max(r["when"] for r in rows),

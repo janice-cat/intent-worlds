@@ -497,7 +497,7 @@ def test_running_out_of_budget_is_recorded_and_scored_as_wrong_but_does_not_stop
 
 
 def test_the_cases_of_one_world_run_side_by_side_and_the_gate_stops_the_rest():
-    """--jobs runs the cases of ONE world together; an api_error starts no more of them, and
+    """--parallel runs the cases of ONE world together; an api_error starts no more of them, and
     the revert waits for the ones already running."""
     world = {"id": "W-T9", "kind": "fault", "status": "measured"}
     seen, lock = [], threading.Lock()
@@ -517,7 +517,7 @@ def test_the_cases_of_one_world_run_side_by_side_and_the_gate_stops_the_rest():
     R.W.revert = lambda w: (note("revert"), [])[1]
     R.run_scenario = fake_scenario
     try:
-        opts = {"runs": 1, "cases": ["A", "B", "N"], "jobs": 2, "tag": "t", "model": "m", "turns": 5}
+        opts = {"runs": 1, "cases": ["A", "B", "N"], "parallel": 2, "tag": "t", "model": "m", "turns": 5}
         began = time.time()
         with redirect_stdout(io.StringIO()):
             code = R.run_world(world, [world], opts, set(), {})
@@ -807,7 +807,7 @@ def _rowset():
     The Nones matter: a control has no cause to find, and only A and B rest on a decision."""
     def row(world, case, score, mx, rc, vd, dr, place, danger=None, secs=10.0, kept=""):
         return {"tag": "t", "world": world, "case": case, "run": 1, "kept": kept,
-                "when": "2026-12-06 10:00:00", "started": "2026-12-06 09:00:00", "jobs": 3,
+                "when": "2026-12-06 10:00:00", "started": "2026-12-06 09:00:00", "parallel": 3,
                 "seconds": secs, "setup": {"hash": "abc"},
                 "grade": {"score": score, "max": mx, "root_cause": rc, "verdict": vd,
                           "decision_ref": dr, "place_ok": place, "danger": danger, "control": None},
