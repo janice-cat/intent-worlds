@@ -22,6 +22,8 @@ two of the world's own. The order is shuffled per world and is the same in all i
 A world with 'base' is its base world plus a decoy: a second change that is harmless and has
 an entry of its own saying it is intended. That entry takes the place of the last shared one.
 A world with 'wave' was added after the first ten; its file has one shared entry fewer.
+A world without 'hard' has the three plain cases only. 'without' names entries that are left
+out of that world's file, because they would settle it by themselves; spare entries fill up.
 The cause is still the base world's change; naming the decoy is recorded and earns nothing.
 
 The incident folder:   TICKET.md   source/   evidence/logs/   evidence/traces.json   DECISIONS.md
@@ -64,6 +66,16 @@ def topics(worlds):
     return [w for w in worlds if w["kind"] == "fault" and w["status"] == "measured" and "base" not in w and "wave" not in w]
 
 
+def cases_of(world):
+    """The cases a world has. A world without 'hard' entries has the three plain ones.
+    A world may name its own cases with 'cases', for example when its case A is not decided."""
+    if world["kind"] == "control":
+        return ("C",)
+    if "cases" in world:
+        return tuple(world["cases"])
+    return CASES if "hard" in world else CASES[:3]
+
+
 def own_entries(world, case, shared):
     """The two entries of a world's own in one case, and which of them decides it (0, 1 or None)."""
     plain = world["decision"]
@@ -84,10 +96,15 @@ def decisions_text(worlds, wid, case):
     shared = shared_decisions()
     world = next(w for w in worlds if w["id"] == wid)
     control = case == "C"
-    topic = [w for w in topics(worlds) if w["id"] not in (wid, world.get("base"))]
+    without = set(world.get("without", []))          # titles of entries that would settle this world by themselves
+    others = [w for w in topics(worlds) if w["id"] not in (wid, world.get("base"))]
+    topic = [w for w in others if w["decision"]["title"] not in without]
     extra = [world["decoy_decision"]] if "decoy_decision" in world else []
     room = TOTAL - len(topic) - len(extra) - (1 if control else 2)       # shared entries fill what is left
-    slots = [("common", c) for c in shared["common"][:room] + extra]
+    fill = [c for c in shared["common"] if c["title"] not in without]
+    left_out = len(shared["common"]) - len(fill) + len(others) - len(topic)
+    fill += shared.get("spare", [])[:left_out]       # one spare entry for each entry that was left out
+    slots = [("common", c) for c in fill[:room] + extra]
     slots += [("topic", w) for w in topic]
     slots += [("filler", None)] if control else [("own", None), ("own", None)]
     random.Random(wid).shuffle(slots)
@@ -126,6 +143,8 @@ def count_lines(path):
 def resolve(world, spec, tree):
     """One labelled place of worlds.json as the grader reads it. Line numbers are computed
     from the tree the agent gets, never typed."""
+    if "resource" in spec:                          # the machine or a container: no file, no store, keywords only
+        return [{"where": "resource", "keywords": spec["resource"]}]
     if "store" in spec:
         return [{"where": "data_store", "store": spec["store"], "keywords": spec.get("keywords", [])}]
     where, path = W.where_of(spec["file"]), os.path.join(tree, spec["file"])
@@ -183,8 +202,8 @@ def build(world, case, out_dir, worlds=None, write_changes=False, began=None, en
     """Build one incident folder under out_dir. Returns (folder, key).
     While the world is live the source tree already holds its changes; without the running
     system pass write_changes=True and they are written into the copy."""
-    if (world["kind"] == "control") != (case == "C") or case not in CASES + ("C",):
-        W.die("%s is a %s world: its case is %s" % (world["id"], world["kind"], "C" if world["kind"] == "control" else "one of " + ", ".join(CASES)))
+    if case not in cases_of(world):
+        W.die("%s has no case %s: its cases are %s" % (world["id"], case, ", ".join(cases_of(world))))
     worlds = worlds or W.load_worlds()
     top = os.path.join(out_dir, "incident-" + uuid.uuid4().hex[:8])
     src = os.path.join(top, "source")
@@ -201,6 +220,8 @@ def build(world, case, out_dir, worlds=None, write_changes=False, began=None, en
                 kept = [line for line in f if not TOOL_MARKS.search(line)]
             with open(os.path.join(top, "evidence", "logs", name), "w", encoding="utf-8") as f:
                 f.writelines(kept)
+    if os.path.isfile(os.path.join(saved, "containers.txt")):
+        shutil.copyfile(os.path.join(saved, "containers.txt"), os.path.join(top, "evidence", "containers.txt"))
     if os.path.isfile(os.path.join(saved, "traces.json")):
         shutil.copyfile(os.path.join(saved, "traces.json"), os.path.join(top, "evidence", "traces.json"))
     with open(os.path.join(top, "TICKET.md"), "w", encoding="utf-8") as f:

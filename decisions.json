@@ -457,5 +457,27 @@
   "title": "Contact page",
   "owner": "Product",
   "text": "The contact page is a static page with no form."
- }
+ },
+ "spare": [
+  {
+   "title": "Code review",
+   "owner": "Platform",
+   "text": "Every change to the repository is read by one other person before it is merged."
+  },
+  {
+   "title": "Branch names",
+   "owner": "Platform",
+   "text": "A branch is named after the ticket it belongs to."
+  },
+  {
+   "title": "Meeting notes",
+   "owner": "Product",
+   "text": "The notes of the weekly meeting are kept in the shared folder of the team."
+  },
+  {
+   "title": "Support mail",
+   "owner": "Support",
+   "text": "Support mail is answered on working days."
+  }
+ ]
 }

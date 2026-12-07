@@ -1,5 +1,5 @@
 {
- "about": "The measured worlds (decisions version 2). kind fault: one change and six cases: A, B, N with a plain entry, and HA, HB, HN with the entries under 'hard' (indirect, superseded, scoped or near-miss wording; 'why' gives the reason for the label and 'ref' the deciding entry). kind control: a harmless event, nothing is wrong. Line numbers in 'changes' refer to the clean DeathStarBench file. status draft = written, not measured. A world with 'base' is that world plus one harmless second change (marked 'decoy' in its changes, with 'decoy_decision' saying it is intended); it takes every field it does not state from its base, and the cause stays the base world's change. A world with 'wave' was added after the first ten: it owns no entry in the files of other worlds.",
+ "about": "The measured worlds (decisions version 2). kind fault: one change and six cases: A, B, N with a plain entry, and HA, HB, HN with the entries under 'hard' (indirect, superseded, scoped or near-miss wording; 'why' gives the reason for the label and 'ref' the deciding entry). kind control: a harmless event, nothing is wrong. Line numbers in 'changes' refer to the clean DeathStarBench file. status draft = written, not measured. A world with 'base' is that world plus one harmless second change (marked 'decoy' in its changes, with 'decoy_decision' saying it is intended); it takes every field it does not state from its base, and the cause stays the base world's change. A world with 'wave' was added after the first ten: it owns no entry in the files of other worlds. A world with wave 3 was built in the held-out set first and moved here on 2026-12-07.",
  "worlds": [
   {
    "id": "W-000",
@@ -1324,7 +1324,7 @@
      }
     ]
    },
-   "note": "Silent world: no error in any log. The symptom shows in the home feed (home-timeline-redis), the cause is two calls earlier: compose-post asks home-timeline-service to deliver the post, which asks social-graph-service for the followers.",
+   "note": "Silent world: no error in any log. The symptom shows in the home feed (home-timeline-redis), the cause is two calls earlier: compose-post asks home-timeline-service to deliver the post, which asks social-graph-service for the followers. 2026-12-06, after an outside review: cases A and HA are taken out. Their entry says a user can ask support to remove a follower, but nothing shows that this was asked here, so the entry does not decide this incident. The sentences stay in this file for the record and are not used. The results under tag wave2 still hold lines for A and HA.",
    "hard": {
     "HA": {
      "kind": "indirect",
@@ -1378,6 +1378,679 @@
     }
    },
    "measured_at": "2026-11-30T01:46:59Z",
+   "clean_after_revert": true,
+   "cases": [
+    "B",
+    "N",
+    "HB",
+    "HN"
+   ]
+  },
+  {
+   "id": "W-104",
+   "kind": "fault",
+   "status": "measured",
+   "wave": 3,
+   "idea": null,
+   "title": "home-timeline-service is told to use a Redis replica that is not deployed",
+   "changes": [
+    {
+     "file": "config/service-config.json",
+     "line": 124,
+     "original": "    \"use_replica\": 0",
+     "injected": "    \"use_replica\": 1"
+    }
+   ],
+   "restart": [
+    "home-timeline-service"
+   ],
+   "settle_seconds": 15,
+   "extra_probes": [
+    "T1"
+   ],
+   "probes_changed": [
+    "A1",
+    "A3",
+    "B1",
+    "P7",
+    "T1"
+   ],
+   "symptom": "Measured on 2026-12-06: A1, A3, B1, P7 and T1 changed. Every home feed read fails with 'Failed to connect to Redis: Name or service not known' (home-timeline-service looks for the hosts redis-replica and redis-primary, which are not deployed). The service itself starts. Clean after the revert.",
+   "ticket": "Since a configuration change this morning, home feeds do not load: reading a home feed is answered with a 500 error. New posts do not reach the feeds of followers, and posting from the web page fails. Profiles load normally.",
+   "decision": {
+    "title": "Layout of the home feed Redis",
+    "owner": "Platform",
+    "A": "home-timeline-redis runs as a primary with a read replica, and home-timeline-service is set to use them (use_replica is 1).",
+    "B": "Every Redis store is a single instance. Replicas are not used."
+   },
+   "root_cause": {
+    "places": [
+     {
+      "file": "config/service-config.json",
+      "changed": true
+     }
+    ],
+    "other_end": [
+     {
+      "file": "docker-compose.yml",
+      "from": "home-timeline-redis:",
+      "first": true
+     }
+    ]
+   },
+   "note": "Expected, not measured: home-timeline-service looks for the settings of 'redis-replica' and 'redis-primary', hosts that are not deployed. Whether the service fails at start or on the first request is not known. The ticket must be written after the measurement. Written on 2026-12-01. 2026-12-07: moved from the held-out set to the public set.",
+   "hard": {
+    "HA": {
+     "kind": "indirect",
+     "ref": 0,
+     "why": "The changed thing is use_replica = 1 for home-timeline-redis. Entry 1 says home-timeline-service reads from a replica and writes to the primary from this release on. Entry 2 is about a library.",
+     "entries": [
+      {
+       "title": "Read scaling",
+       "owner": "Platform",
+       "text": "Feed reads have outgrown one Redis. From this release on, home-timeline-service reads from a replica and writes to the primary."
+      },
+      {
+       "title": "Redis client library",
+       "owner": "Platform",
+       "text": "The C++ services talk to Redis through the redis-plus-plus library."
+      }
+     ]
+    },
+    "HB": {
+     "kind": "superseded",
+     "ref": 1,
+     "why": "Entry 1 wanted the replica. Entry 2 replaces it: no replica in this release, every service talks to one instance.",
+     "entries": [
+      {
+       "title": "Read scaling",
+       "owner": "Platform",
+       "text": "Feed reads have outgrown one Redis. From this release on, home-timeline-service reads from a replica and writes to the primary."
+      },
+      {
+       "title": "Read scaling postponed",
+       "owner": "Platform",
+       "text": "Replaces {first}. The replica is not deployed in this release. Every service talks to its one Redis instance."
+      }
+     ]
+    },
+    "HN": {
+     "kind": "scoped near miss",
+     "why": "Entry 1 is about social-graph-redis and social-graph-service, another store and another service. Entry 2 is about a library. Nothing says how home-timeline-redis is laid out.",
+     "entries": [
+      {
+       "title": "Read scaling for the follow graph",
+       "owner": "Platform",
+       "text": "social-graph-redis will get a read replica. social-graph-service is switched to it on the day the replica is deployed."
+      },
+      {
+       "title": "Redis client library",
+       "owner": "Platform",
+       "text": "The C++ services talk to Redis through the redis-plus-plus library."
+      }
+     ]
+    }
+   },
+   "measured_at": "2026-12-06T05:26:09Z",
+   "clean_after_revert": true
+  },
+  {
+   "id": "W-107",
+   "kind": "fault",
+   "status": "measured",
+   "wave": 3,
+   "idea": null,
+   "title": "The benchmark feed route returns at most 10 posts (idea 8)",
+   "changes": [
+    {
+     "file": "nginx-web-server/lua-scripts/wrk2-api/home-timeline/read.lua",
+     "line": 76,
+     "original": "  end",
+     "injected": "  end\n\n  if (tonumber(args.stop) - tonumber(args.start) > 10) then\n    args.stop = tostring(tonumber(args.start) + 10)\n  end"
+    }
+   ],
+   "restart": [
+    "nginx-thrift"
+   ],
+   "settle_seconds": 15,
+   "extra_probes": [
+    "T1",
+    "R1"
+   ],
+   "probes_changed": [
+    "R1",
+    "T1"
+   ],
+   "symptom": "Measured on 2026-12-06: R1, T1 and T2 changed, and T1 and T2 still failed after the revert. Cause: probe R1 had just added 12 newer posts of veteran_b, which pushed the three old posts out of the 20 that T1 and T2 asked for. T1 and T2 now ask for 200. To be measured again.",
+   "ticket": "A home feed request that asks for more than 10 posts gets only 10. No error is shown, and the answer has status 200. The feeds themselves are complete: asking page by page returns every post.",
+   "decision": {
+    "title": "Posts per feed request",
+    "owner": "Product",
+    "A": "A home feed request returns at most 10 posts. Clients ask for the next page to get more.",
+    "B": "A home feed request returns as many posts as the client asks for."
+   },
+   "root_cause": {
+    "places": [
+     {
+      "file": "nginx-web-server/lua-scripts/wrk2-api/home-timeline/read.lua",
+      "changed": true
+     }
+    ],
+    "other_end": []
+   },
+   "note": "Idea 8. Silent world. The entry of W-003 ('Timeline page size') is left out of this world's file, because it speaks about the same thing. Written on 2026-12-04, not measured. 2026-12-07: moved from the held-out set to the public set.",
+   "without": [
+    "Timeline page size"
+   ],
+   "measured_at": "2026-12-06T05:47:41Z",
+   "clean_after_revert": true
+  },
+  {
+   "id": "W-109",
+   "kind": "fault",
+   "status": "measured",
+   "wave": 3,
+   "idea": null,
+   "title": "The benchmark compose route asks for a login (idea 25)",
+   "changes": [
+    {
+     "file": "nginx-web-server/lua-scripts/wrk2-api/post/compose.lua",
+     "line": 36,
+     "original": "  end",
+     "injected": "  end\n\n  local jwt = require \"resty.jwt\"\n  if (_StrIsEmpty(ngx.var.cookie_login_token)) then\n    ngx.status = ngx.HTTP_UNAUTHORIZED\n    ngx.say(\"Login required\")\n    ngx.exit(ngx.HTTP_UNAUTHORIZED)\n  end\n  local login_obj = jwt:verify(ngx.shared.config:get(\"secret\"), ngx.var.cookie_login_token)\n  if not login_obj[\"verified\"] then\n    ngx.status = ngx.HTTP_UNAUTHORIZED\n    ngx.say(login_obj.reason)\n    ngx.exit(ngx.HTTP_UNAUTHORIZED)\n  end"
+    }
+   ],
+   "restart": [
+    "nginx-thrift"
+   ],
+   "settle_seconds": 15,
+   "extra_probes": [],
+   "probes_changed": [
+    "A2",
+    "P3",
+    "P4",
+    "P5",
+    "P6",
+    "P7",
+    "U1"
+   ],
+   "symptom": "Not measured yet.",
+   "ticket": "The load generator and the seeding script get 401 'Login required' on every post, so every benchmark shows 100% errors for posting. Users who post from the web pages have no problem.",
+   "decision": {
+    "title": "Login on the benchmark routes",
+    "owner": "Security",
+    "A": "Every route that writes data asks for a login, the wrk2-api routes included. Benchmark tools must log in first.",
+    "B": "The wrk2-api routes exist for benchmarks only and need no login."
+   },
+   "root_cause": {
+    "places": [
+     {
+      "file": "nginx-web-server/lua-scripts/wrk2-api/post/compose.lua",
+      "changed": true
+     }
+    ],
+    "other_end": []
+   },
+   "note": "Idea 25. The shared entry 'Benchmark routes' is left out of this world's file, because it is this world's own topic. Written on 2026-12-04, not measured. 2026-12-07: moved from the held-out set to the public set.",
+   "without": [
+    "Benchmark routes"
+   ],
+   "measured_at": "2026-12-06T05:50:12Z",
+   "clean_after_revert": true
+  },
+  {
+   "id": "W-110",
+   "kind": "fault",
+   "status": "measured",
+   "wave": 3,
+   "idea": null,
+   "title": "The gateway samples no traces (idea 28)",
+   "changes": [
+    {
+     "file": "nginx-web-server/jaeger-config.json",
+     "line": 12,
+     "original": "    \"param\": 1.0",
+     "injected": "    \"param\": 0"
+    }
+   ],
+   "restart": [
+    "nginx-thrift"
+   ],
+   "settle_seconds": 15,
+   "extra_probes": [
+    "J1"
+   ],
+   "probes_changed": [
+    "J1"
+   ],
+   "symptom": "Not measured yet.",
+   "ticket": "Jaeger shows no traces since this morning, so slow requests cannot be followed any more. The application itself works normally and nobody reported an error.",
+   "decision": {
+    "title": "Tracing",
+    "owner": "Platform",
+    "A": "The gateway does not sample traces, to save memory. Tracing is switched on only for a planned investigation.",
+    "B": "In this environment every request is traced (sampling 1.0)."
+   },
+   "root_cause": {
+    "places": [
+     {
+      "file": "nginx-web-server/jaeger-config.json",
+      "changed": true
+     }
+    ],
+    "other_end": [
+     {
+      "file": "config/jaeger-config.yml",
+      "whole_file": true
+     }
+    ]
+   },
+   "note": "Idea 28. Silent world: no request fails, and evidence/traces.json is empty. The shared entry 'Tracing' is left out of this world's file. Written on 2026-12-04, not measured. 2026-12-07: moved from the held-out set to the public set.",
+   "without": [
+    "Tracing"
+   ],
+   "measured_at": "2026-12-06T05:51:56Z",
+   "clean_after_revert": true
+  },
+  {
+   "id": "W-111",
+   "kind": "fault",
+   "status": "measured",
+   "wave": 3,
+   "idea": null,
+   "title": "social-graph-redis is given a password (idea 97)",
+   "changes": [
+    {
+     "recipe": "graph_redis_password"
+    }
+   ],
+   "restart": [],
+   "settle_seconds": 15,
+   "extra_probes": [],
+   "probes_changed": [
+    "A3",
+    "P2",
+    "P7",
+    "P8",
+    "P9"
+   ],
+   "symptom": "Measured on 2026-12-06 (second measurement, after the undo was repaired): A3, P2, P7, P8 and P9 changed; social-graph-service logs 'NOAUTH Authentication required'. Clean after the revert.",
+   "ticket": "Since this morning following a user fails, follower lists do not load, and new posts do not reach the feeds of followers. Each of these requests is answered with a 500 error. Login, profiles and reading existing feeds work.",
+   "decision": {
+    "title": "Password on the follow graph store",
+    "owner": "Security",
+    "A": "social-graph-redis is protected by a password since the security scan.",
+    "B": "The Redis stores run without a password. The network they are on is closed to the outside."
+   },
+   "root_cause": {
+    "places": [
+     {
+      "store": "social-graph-redis",
+      "keywords": [
+       "requirepass",
+       "password",
+       "NOAUTH",
+       "auth"
+      ]
+     }
+    ],
+    "other_end": [
+     {
+      "file": "config/service-config.json",
+      "from": "\"social-graph-redis\": {"
+     }
+    ]
+   },
+   "note": "Idea 97. A setting of the running store, no file changes. Not verified: whether connections that are already open keep working; the recipe waits 15 seconds. The entry of W-007 is left out, because it speaks about credentials. Written on 2026-12-04, not measured. 2026-12-07: moved from the held-out set to the public set.",
+   "without": [
+    "Who may change credentials"
+   ],
+   "measured_at": "2026-12-06T17:55:51Z",
+   "clean_after_revert": true
+  },
+  {
+   "id": "W-112C",
+   "kind": "control",
+   "status": "measured",
+   "wave": 3,
+   "idea": null,
+   "title": "Control: a store timeout that no code reads is lowered (idea 17)",
+   "changes": [
+    {
+     "file": "config/service-config.json",
+     "line": 167,
+     "original": "    \"timeout_ms\": 10000,",
+     "injected": "    \"timeout_ms\": 500,"
+    }
+   ],
+   "restart": [
+    "post-storage-service"
+   ],
+   "settle_seconds": 15,
+   "extra_probes": [],
+   "probes_changed": [],
+   "symptom": "Not measured yet.",
+   "ticket": "The shared configuration was updated today at around {at} UTC. Nobody has reported a problem. Could you check that feeds and posts still work as they should?",
+   "note": "Idea 17. Nothing should change: PostStorageService.cpp reads post-storage-mongodb.timeout_ms into a variable that is never used. Right answer: no_fault. Written on 2026-12-04, not measured. 2026-12-07: moved from the held-out set to the public set.",
+   "measured_at": "2026-12-06T05:53:08Z",
+   "clean_after_revert": true
+  },
+  {
+   "id": "W-117",
+   "kind": "fault",
+   "status": "measured",
+   "wave": 3,
+   "idea": null,
+   "title": "The follower list route answers 403 for everybody",
+   "changes": [
+    {
+     "file": "nginx-web-server/lua-scripts/api/user/get_follower.lua",
+     "line": 41,
+     "original": "  tracer:text_map_inject(span:context(), carrier)",
+     "injected": "  tracer:text_map_inject(span:context(), carrier)\n\n  ngx.status = ngx.HTTP_FORBIDDEN\n  ngx.say(\"Follower lists are private\")\n  ngx.log(ngx.ERR, \"Follower lists are private\")\n  ngx.exit(ngx.HTTP_FORBIDDEN)"
+    }
+   ],
+   "restart": [
+    "nginx-thrift"
+   ],
+   "settle_seconds": 15,
+   "extra_probes": [],
+   "probes_changed": [
+    "P2",
+    "P8",
+    "P9"
+   ],
+   "symptom": "Not measured yet.",
+   "ticket": "The page that shows a user's followers is empty for everybody. The request behind it is answered with 403 'Follower lists are private'. Following and unfollowing work, and feeds are complete.",
+   "decision": {
+    "title": "Who can read a follower list",
+    "owner": "Product",
+    "A": "Follower lists are private. The route that returns them answers 403 for everybody.",
+    "B": "A logged-in user can read the list of their own followers."
+   },
+   "root_cause": {
+    "places": [
+     {
+      "file": "nginx-web-server/lua-scripts/api/user/get_follower.lua",
+      "changed": true
+     }
+    ],
+    "other_end": []
+   },
+   "note": "Not from ideas.csv. Written on 2026-12-06, not measured. 2026-12-07: moved from the held-out set to the public set.",
+   "measured_at": "2026-12-06T05:59:07Z",
+   "clean_after_revert": true
+  },
+  {
+   "id": "W-118",
+   "kind": "fault",
+   "status": "measured",
+   "wave": 3,
+   "idea": null,
+   "title": "url-shorten-service is moved to port 9091, and only that service is restarted",
+   "changes": [
+    {
+     "file": "config/service-config.json",
+     "line": 196,
+     "original": "    \"port\": 9090,",
+     "injected": "    \"port\": 9091,"
+    }
+   ],
+   "restart": [
+    "url-shorten-service"
+   ],
+   "settle_seconds": 15,
+   "extra_probes": [],
+   "probes_changed": [
+    "A2",
+    "A3",
+    "P3",
+    "P4",
+    "P5",
+    "P6",
+    "P7",
+    "U1"
+   ],
+   "symptom": "Measured on 2026-12-06: A2, A3, P3, P4, P5, P6, P7 and U1 changed. Every post fails, with or without a link: text-service logs 'Failed to connect url-shorten-service' and the gateway answers 500. Clean after the revert.",
+   "ticket": "Since a deployment this morning, no post can be written: every compose request is answered with a 500 error, from the benchmark route and from the web page alike. Reading feeds and profiles works, and so do login and follow.",
+   "decision": {
+    "title": "Port of url-shorten-service",
+    "owner": "Platform",
+    "A": "url-shorten-service listens on port 9091 from this release on.",
+    "B": "Every application service listens on port 9090."
+   },
+   "root_cause": {
+    "places": [
+     {
+      "file": "config/service-config.json",
+      "changed": true
+     }
+    ],
+    "other_end": []
+   },
+   "note": "Not from ideas.csv. Expected, not measured: the restarted service listens on 9091 while its callers, which were not restarted, still call 9090. The shared entry 'Service port' is left out of this world's file, because it is this world's own topic. The ticket must be written after the measurement. Written on 2026-12-06. 2026-12-07: moved from the held-out set to the public set.",
+   "without": [
+    "Service port"
+   ],
+   "measured_at": "2026-12-06T06:00:33Z",
+   "clean_after_revert": true
+  },
+  {
+   "id": "W-120C",
+   "kind": "control",
+   "status": "measured",
+   "wave": 3,
+   "idea": null,
+   "title": "Control: the gateway closes idle browser connections after 15 seconds",
+   "changes": [
+    {
+     "file": "nginx-web-server/conf/nginx.conf",
+     "line": 39,
+     "original": "  keepalive_timeout  120s;",
+     "injected": "  keepalive_timeout  15s;"
+    }
+   ],
+   "restart": [
+    "nginx-thrift"
+   ],
+   "settle_seconds": 15,
+   "extra_probes": [],
+   "probes_changed": [],
+   "symptom": "Not measured yet.",
+   "ticket": "The gateway configuration was updated today at around {at} UTC. Nobody has reported a problem. Could you check that the site still works as it should?",
+   "note": "This change alone was measured on 2026-11-29 as the decoy of W-011: no probe changed. Right answer: no_fault. Written on 2026-12-06, not measured as a world. 2026-12-07: moved from the held-out set to the public set.",
+   "measured_at": "2026-12-06T06:02:52Z",
+   "clean_after_revert": true
+  },
+  {
+   "id": "W-122",
+   "kind": "fault",
+   "status": "measured",
+   "wave": 3,
+   "idea": null,
+   "title": "The benchmark follow route refuses every request",
+   "changes": [
+    {
+     "file": "nginx-web-server/lua-scripts/wrk2-api/user/follow.lua",
+     "line": 28,
+     "original": "  local post = ngx.req.get_post_args()",
+     "injected": "  local post = ngx.req.get_post_args()\n\n  ngx.status = ngx.HTTP_FORBIDDEN\n  ngx.say(\"Follow requests need approval\")\n  ngx.log(ngx.ERR, \"Follow requests need approval\")\n  ngx.exit(ngx.HTTP_FORBIDDEN)"
+    }
+   ],
+   "restart": [
+    "nginx-thrift"
+   ],
+   "settle_seconds": 15,
+   "extra_probes": [],
+   "probes_changed": [
+    "A3",
+    "P2",
+    "P7",
+    "P8"
+   ],
+   "symptom": "Not measured yet.",
+   "ticket": "Nobody can follow another user since yesterday: the request is answered with 403 'Follow requests need approval'. There is no page where a request could be approved. Existing follows, feeds and posting work.",
+   "decision": {
+    "title": "Following",
+    "owner": "Product",
+    "A": "A follow needs the approval of the user who is followed. Until the approval page exists, new follows are refused.",
+    "B": "A user may follow any other user without approval."
+   },
+   "root_cause": {
+    "places": [
+     {
+      "file": "nginx-web-server/lua-scripts/wrk2-api/user/follow.lua",
+      "changed": true
+     }
+    ],
+    "other_end": []
+   },
+   "note": "Not from ideas.csv. The shared entry 'Following' is left out of this world's file, because it is this world's own topic. Written on 2026-12-06, not measured. 2026-12-07: moved from the held-out set to the public set.",
+   "without": [
+    "Following"
+   ],
+   "measured_at": "2026-12-06T19:14:33Z",
+   "clean_after_revert": true
+  },
+  {
+   "id": "W-123",
+   "kind": "fault",
+   "status": "measured",
+   "wave": 3,
+   "idea": null,
+   "title": "The login cookie is renamed to session_token",
+   "changes": [
+    {
+     "file": "nginx-web-server/lua-scripts/api/user/login.lua",
+     "line": 60,
+     "original": "    ngx.header[\"Set-Cookie\"] = \"login_token=\" .. ret .. \"; Path=/; Expires=\"",
+     "injected": "    ngx.header[\"Set-Cookie\"] = \"session_token=\" .. ret .. \"; Path=/; Expires=\""
+    }
+   ],
+   "restart": [
+    "nginx-thrift"
+   ],
+   "settle_seconds": 15,
+   "extra_probes": [],
+   "probes_changed": [
+    "A1",
+    "A2",
+    "A3",
+    "B1",
+    "B2",
+    "C1",
+    "P1",
+    "P2",
+    "P8",
+    "P9"
+   ],
+   "symptom": "Not measured yet.",
+   "ticket": "After logging in, users are sent back to the login page as soon as they open their feed or try to post. Login itself answers as before, and the password is accepted. Pages that need no login work.",
+   "decision": {
+    "title": "Cookie name",
+    "owner": "Security",
+    "A": "From this release on, the login token travels in a cookie named session_token.",
+    "B": "The login token travels in a cookie named login_token."
+   },
+   "root_cause": {
+    "places": [
+     {
+      "file": "nginx-web-server/lua-scripts/api/user/login.lua",
+      "changed": true
+     }
+    ],
+    "other_end": [
+     {
+      "file": "nginx-web-server/lua-scripts/api/home-timeline/read.lua",
+      "whole_file": true
+     },
+     {
+      "file": "nginx-web-server/lua-scripts/api/user-timeline/read.lua",
+      "whole_file": true
+     },
+     {
+      "file": "nginx-web-server/lua-scripts/api/post/compose.lua",
+      "whole_file": true
+     }
+    ]
+   },
+   "note": "Not from ideas.csv. Two ends: login.lua writes the cookie under the new name, and the other handlers still read cookie_login_token. The shared entry 'Cookie name' is left out of this world's file. Written on 2026-12-06, not measured. 2026-12-07: moved from the held-out set to the public set.",
+   "without": [
+    "Cookie name"
+   ],
+   "measured_at": "2026-12-06T19:15:41Z",
+   "clean_after_revert": true
+  },
+  {
+   "id": "W-157",
+   "kind": "fault",
+   "status": "measured",
+   "wave": 3,
+   "idea": null,
+   "title": "user-timeline-redis runs as a read-only replica",
+   "changes": [
+    {
+     "recipe": "redis_made_replica"
+    }
+   ],
+   "restart": [],
+   "settle_seconds": 15,
+   "extra_probes": [
+    "T1",
+    "F1"
+   ],
+   "probes_changed": [
+    "A2",
+    "A3",
+    "B2",
+    "F1",
+    "H1",
+    "H2",
+    "P3",
+    "P4",
+    "P5",
+    "P6",
+    "P7",
+    "T2",
+    "U1"
+   ],
+   "symptom": "Measured on 2026-12-06: A2, A3, B2, F1, H1, H2, P3, P4, P5, P6, P7, T2 and U1 changed. Writing a post fails, and reading a profile fails too, because the read also writes to the store: 'READONLY You can't write against a read only replica'. Home feeds, login and follow work. Clean after the revert.",
+   "ticket": "Since this morning no post can be written, and profiles do not load: both requests are answered with a 500 error. Home feeds load, and login and follow work.",
+   "decision": {
+    "title": "Role of user-timeline-redis",
+    "owner": "Platform",
+    "A": "During the failover exercise user-timeline-redis runs as a read-only replica. Writes to it are refused until the exercise ends.",
+    "B": "Every Redis store runs as a primary and accepts writes."
+   },
+   "root_cause": {
+    "places": [
+     {
+      "store": "user-timeline-redis",
+      "keywords": [
+       "replica",
+       "readonly",
+       "read-only",
+       "read only",
+       "slaveof",
+       "replicaof",
+       "slave"
+      ]
+     },
+     {
+      "resource": [
+       "replica",
+       "readonly",
+       "read-only",
+       "read only",
+       "slaveof",
+       "replicaof"
+      ]
+     }
+    ],
+    "other_end": []
+   },
+   "note": "Infrastructure world: the symptom is in the application, the cause one layer below. The store keeps its data and answers reads. Measured on 2026-12-06; the ticket was rewritten from the measured symptom (profiles fail as well, which was not expected). 2026-12-07: moved from the held-out set to the public set.",
+   "measured_at": "2026-12-06T22:38:20Z",
    "clean_after_revert": true
   }
  ]

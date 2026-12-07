@@ -15,3 +15,7 @@ _scratch/
 scenarios-v1/
 # local settings of the Claude Code program
 .claude/
+# held-out worlds: they hold answers that the author of an agent must not see
+worlds_private.json
+# recipes and probes of the held-out worlds: they show what the hidden worlds change
+world_private.py

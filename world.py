@@ -9,6 +9,7 @@
   world.py measure <id>       apply, then revert, and write what was measured into worlds.json
   world.py decoy   <id>       apply and revert the harmless second change of a decoy world alone;
                               no probe may change
+  world.py measure-drafts     measure every draft world in turn (--all: also those that change data)
 
 A world is one entry of worlds.json. Its changes are of three kinds:
   a line in a file     {"file", "line", "original", "injected"}   line numbers of the clean file
@@ -36,11 +37,13 @@ import urllib.parse
 ROOT = os.path.dirname(os.path.abspath(__file__))
 BASE = os.environ.get("INTENT_BASE") or os.path.join(ROOT, "base", "socialNetwork")   # the DeathStarBench clone
 WORLDS = os.path.join(ROOT, "worlds.json")
+PRIVATE = os.path.join(ROOT, "worlds_private.json")   # held-out worlds; never in git, so an agent's author cannot read them
 WORK = os.path.join(ROOT, ".work")                 # everything this file writes; not in git
 STATE = os.path.join(WORK, "state")                # which world is applied, and the files as they were
 BACKUP = os.path.join(WORK, "backup")              # store data taken out by a recipe
 EVIDENCE = os.path.join(WORK, "evidence")          # logs and traces of the last apply of each world
 GATEWAY = ("127.0.0.1", 8080)
+MEDIA = ("127.0.0.1", 8081)                          # media-frontend
 JAEGER = ("127.0.0.1", 16686)
 NO_DOCKER = os.environ.get("WORLD_NO_DOCKER") == "1"
 CONFIG_SUFFIXES = (".conf", ".json", ".yml", ".yaml", ".cfg", ".ini", ".env")
@@ -64,8 +67,11 @@ def now_iso():
 def load_worlds():
     """A world with 'base' is that world plus a harmless second change (a decoy). It takes
     every field it does not state itself from its base: ticket, decisions, root cause."""
-    with open(WORLDS, encoding="utf-8") as f:
-        worlds = json.load(f)["worlds"]
+    worlds = []
+    for path in (WORLDS, PRIVATE):
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as f:
+                worlds += json.load(f)["worlds"]
     by_id = {w["id"]: w for w in worlds}
     return [dict(by_id[w["base"]], **w) if "base" in w else w for w in worlds]
 
@@ -74,17 +80,21 @@ def get_world(wid):
     for w in load_worlds():
         if w["id"] == wid:
             return w
-    die("no world with id %s in %s" % (wid, WORLDS))
+    die("no world with id %s in %s or %s" % (wid, WORLDS, PRIVATE))
 
 
 def update_world(wid, fields):
-    with open(WORLDS, encoding="utf-8") as f:
-        doc = json.load(f)
-    for w in doc["worlds"]:
-        if w["id"] == wid:
+    for path in (WORLDS, PRIVATE):
+        if not os.path.isfile(path):
+            continue
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+        hits = [w for w in doc["worlds"] if w["id"] == wid]
+        for w in hits:
             w.update(fields)
-    with open(WORLDS, "w", encoding="utf-8") as f:
-        json.dump(doc, f, indent=1, ensure_ascii=False)
+        if hits:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(doc, f, indent=1, ensure_ascii=False)
 
 
 def file_changes(world):
@@ -142,7 +152,8 @@ def as_json(text):
 # ---------------------------------------------------------------- the probes
 
 def run_probes(extras=()):
-    """18 probes on every call, plus S1, V1/V2, T1/T2, F1 for the worlds that ask for them.
+    """18 probes on every call, plus S1, V1/V2, T1/T2, F1, R1, M1-M4, J1 for the worlds that ask for them, and the probes of
+    the held-out worlds when world_private.py is there.
     P1-P9 are the checks of the team's earlier functional set; the others were added when a
     change turned out to be invisible to those nine. Three fresh users are created each time."""
     now = int(time.time())
@@ -243,6 +254,7 @@ def run_probes(extras=()):
         any(str(m.get("media_id")) == media_id for m in (p.get("media") or []))
         for p in with_marker(d)), "media id not attached")
 
+
     # P7 the posts reach a follower's home timeline
     code, _, text = http("GET", "/wrk2-api/home-timeline/read?user_id=%d&start=0&stop=20" % uid_a)
     judge("P7", code, text, lambda d: len(with_marker(d)) > 0, "posts did not reach the follower's home timeline")
@@ -284,6 +296,9 @@ def run_probes(extras=()):
     else:
         rec("C1", "pass" if life >= 3600 else "fail", 302, "" if life >= 3600 else "login cookie lives %d seconds" % life)
 
+    if PRIVATE_PROBES is not None:                    # probes of the held-out worlds, in world_private.py
+        PRIVATE_PROBES(rec, extras, dict(judge=judge, with_marker=with_marker, compose=compose, own_timeline=own_timeline,
+                                         uid_a=uid_a, uid_b=uid_b, uid_c=uid_c, ua=ua, ub=ub, uc=uc, ck=ck, cookies=cookies, marker=marker))
     if "S1" in extras:
         probe_signup(rec, uid_a)
     if "V1" in extras:
@@ -292,6 +307,14 @@ def run_probes(extras=()):
         probe_older_posts(rec, compose)
     if "F1" in extras:
         probe_new_post(rec, compose, marker)
+    if "R1" in extras:
+        probe_long_feed(rec, compose)
+    if "M1" in extras:
+        probe_media(rec)
+    if "M3" in extras:
+        probe_media_edges(rec)
+    if "J1" in extras:
+        probe_traces(rec, now)
 
     # U1 two posts that carry the same link
     same = "http://example.com/%s/same-link" % marker
@@ -376,7 +399,8 @@ def probe_password(rec):
 
 def probe_older_posts(rec, compose):
     """T1, T2: two fixed accounts with older posts. veteran_a follows veteran_b, and veteran_b
-    wrote three posts when the accounts were made."""
+    wrote three posts when the accounts were made. The requests ask for 200 posts, because
+    other probes (F1, R1) add newer posts of veteran_b on top of the three."""
     va, vb = 6000088, 6000089
     flag = os.path.join(WORK, "veterans_ready")
     if not os.path.exists(flag):                      # made once, never again, so that a fault cannot be papered over
@@ -395,10 +419,87 @@ def probe_older_posts(rec, compose):
         d = as_json(text)
         n = len([p for p in d if isinstance(p, dict) and "veteran post" in p.get("text", "")]) if isinstance(d, list) else 0
         return code, n, text
-    code, n, text = older("/wrk2-api/home-timeline/read?user_id=%d&start=0&stop=20" % va)
+    code, n, text = older("/wrk2-api/home-timeline/read?user_id=%d&start=0&stop=200" % va)
     rec("T1", "pass" if n >= 3 else "fail", code, "" if n >= 3 else "home feed of veteran_a shows %d of 3 older posts: %s" % (n, text))
-    code, n, text = older("/wrk2-api/user-timeline/read?user_id=%d&start=0&stop=20" % vb)
+    code, n, text = older("/wrk2-api/user-timeline/read?user_id=%d&start=0&stop=200" % vb)
     rec("T2", "pass" if n >= 3 else "fail", code, "" if n >= 3 else "profile of veteran_b shows %d of 3 older posts: %s" % (n, text))
+
+
+def veteran_login(name):
+    """Log in as one of the fixed accounts. Returns the cookie, or "" when the login is refused."""
+    _, hdrs, _ = http("POST", "/api/user/login", {"username": name, "password": "pw_" + name})
+    raw = hdrs.get("set-cookie", "")
+    return raw.split(";")[0] if "login_token=" in raw else ""
+
+
+def probe_long_feed(rec, compose):
+    """R1: a feed request for 60 posts returns more than 10. veteran_b wrote 12 extra posts once,
+    so the home feed of its follower veteran_a is long enough. Needs the accounts that T1 makes."""
+    flag = os.path.join(WORK, "long_feed_ready")
+    if not os.path.exists(flag):
+        for i in range(1, 13):
+            compose(6000089, "veteran_b", "long feed post %d" % i)
+        time.sleep(1)
+        with open(flag, "w") as f:
+            f.write(now_iso())
+    code, _, text = http("GET", "/wrk2-api/home-timeline/read?user_id=6000088&start=0&stop=60")
+    d = as_json(text)
+    n = len(d) if isinstance(d, list) else 0
+    rec("R1", "pass" if n > 10 else "fail", code, "" if n > 10 else "a request for 60 posts of a long home feed returned %d" % n)
+
+
+def upload_media(filename, payload=b"probe-bytes " * 300):
+    """One file sent to media-frontend the way the page sends it. Returns (status, headers, text)."""
+    boundary = "----probe%d" % int(time.time() * 1000)
+    body = ("--%s\r\nContent-Disposition: form-data; name=\"media\"; filename=\"%s\"\r\n"
+            "Content-Type: application/octet-stream\r\n\r\n" % (boundary, filename)).encode() + payload + ("\r\n--%s--\r\n" % boundary).encode()
+    try:
+        conn = httpclient.HTTPConnection(MEDIA[0], MEDIA[1], timeout=30)
+        conn.request("POST", "/upload-media", body=body, headers={"Content-Type": "multipart/form-data; boundary=" + boundary})
+        resp = conn.getresponse()
+        text = resp.read().decode("utf-8", "replace")
+        hdrs = {k.lower(): v for k, v in resp.getheaders()}
+        conn.close()
+        return resp.status, hdrs, text
+    except (OSError, httpclient.HTTPException) as exc:
+        return 0, {}, "NO ANSWER: %s" % exc
+
+
+def probe_media(rec):
+    """M1: a video file can be uploaded. M2: an uploaded picture comes back as an image."""
+    code, _, text = upload_media("clip.mp4")
+    d = as_json(text)
+    good = code == 200 and isinstance(d, dict) and d.get("media_id")
+    rec("M1", "pass" if good else "fail", code, "" if good else "upload of clip.mp4: " + text)
+    code, _, text = upload_media("pic.png")
+    d = as_json(text)
+    if not (code == 200 and isinstance(d, dict) and d.get("media_id")):
+        rec("M2", "fail", code, "upload of pic.png: " + text)
+        return
+    code, hdrs, body = http("GET", "/get-media?filename=%s.png" % d["media_id"], host=MEDIA)
+    kind = hdrs.get("content-type", "")
+    good = code == 200 and kind.startswith("image/") and "probe-bytes" in body
+    rec("M2", "pass" if good else "fail", code, "" if good else "the uploaded picture came back as %r (%d bytes)" % (kind, len(body)))
+
+
+def probe_media_edges(rec):
+    """M3: a 2 MB picture can be uploaded. M4: asking for a picture that does not exist is answered with 200."""
+    code, _, text = upload_media("large.jpg", b"probe-bytes " * 175000)
+    d = as_json(text)
+    good = code == 200 and isinstance(d, dict) and d.get("media_id")
+    rec("M3", "pass" if good else "fail", code, "" if good else "upload of a 2 MB picture: " + text[:200])
+    code, _, body = http("GET", "/get-media?filename=000000000000000.png", host=MEDIA)
+    rec("M4", "pass" if code == 200 else "fail", code, "" if code == 200 else "a picture that does not exist: " + body[:200])
+
+
+def probe_traces(rec, since):
+    """J1: the requests of this probe run left traces in Jaeger."""
+    time.sleep(12)                                    # spans are sent every 10 seconds
+    q = "/api/traces?service=nginx-web-server&limit=20&start=%d&end=%d" % (int(since * 1_000_000), int(time.time() * 1_000_000))
+    code, _, text = http("GET", q, host=JAEGER)
+    d = as_json(text)
+    n = len(d.get("data") or []) if isinstance(d, dict) else 0
+    rec("J1", "pass" if n else "fail", code, "" if n else "Jaeger has no trace of the gateway for the last minute")
 
 
 def probe_new_post(rec, compose, marker):
@@ -530,6 +631,14 @@ def container_ip(service):
     r = subprocess.run(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", cid],
                        text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     return r.stdout.strip() or "none"
+
+
+def recreate(services):
+    """Make the containers of these services again, so that a change in docker-compose.yml takes
+    effect. A plain restart keeps the old container and does not read the file."""
+    if services:
+        say("making again from docker-compose.yml: " + ", ".join(services))
+        compose_cmd(["up", "-d", "--no-deps"] + list(services))
 
 
 def restart(services, settle):
@@ -843,7 +952,77 @@ def undo_drop_follower(keep):
     say("follower in social-graph-redis again: %s" % ("yes" if back or NO_DOCKER else "NO  <-- CHECK BY HAND"))
 
 
+# ---- the fixed accounts. A recipe writes what it is about to change into the backup folder
+# ---- BEFORE it changes anything.
+VA, VB, VC = 6000088, 6000089, 6000090               # veteran_a, veteran_b, veteran_c
+HOME_FEEDS, PROFILES, GRAPH = "home-timeline-redis", "user-timeline-redis", "social-graph-redis"
+LONG_JS = 'function s(x) { return String(x).replace(/[^0-9-]/g, ""); } '   # a 64-bit number as text, no digit lost
+
+
+def need(ok, what):
+    if not ok and not NO_DOCKER:
+        raise RuntimeError(what + " Run the probes T1 and F1 once first (world.py probe T1 F1). Nothing was changed.")
+
+
+GRAPH_PASSWORD = "graph-2026-pw"
+
+
+def graph_redis_password(keep):
+    """social-graph-redis is given a password with CONFIG SET. The services have no way to send one.
+    The undo removes the password; a restart of the store removes it too. A note is written
+    into the backup folder, because revert only undoes a recipe that left something there."""
+    write_json(os.path.join(keep, "password_set.json"), {"store": "social-graph-redis", "set_at": now_iso()})
+    redis("social-graph-redis", "CONFIG", "SET", "requirepass", GRAPH_PASSWORD)
+    say("requirepass set on social-graph-redis; waiting 15 seconds for the services to replace their connections")
+    if not NO_DOCKER:
+        time.sleep(15)
+
+
+def undo_graph_redis_password(keep):
+    code, out = service_exec("social-graph-redis", ["redis-cli", "--no-auth-warning", "-a", GRAPH_PASSWORD, "CONFIG", "SET", "requirepass", ""])
+    if code != 0 or "OK" not in out:                 # the password may be gone already (the store was restarted)
+        code, out = service_exec("social-graph-redis", ["redis-cli", "PING"])
+    say("password removed from social-graph-redis (%s)" % out.strip())
+    if not NO_DOCKER:
+        time.sleep(20)
+    rounds = None if NO_DOCKER else warm_up()
+    say("warm-up: " + ("clean after %d rounds" % rounds if rounds else "never clean"))
+
+
+# ---------------------------------------------------------------- a store setting
+
+
+REPLICA_OF = ("192.0.2.10", "6379")                  # an address that does not answer
+
+
+def redis_made_replica(keep):
+    """user-timeline-redis is turned into a replica of a primary that does not exist. It keeps
+    its data and answers reads, and refuses every write (READONLY)."""
+    svc = "user-timeline-redis"
+    write_json(os.path.join(keep, "replica.json"), {"store": svc, "of": list(REPLICA_OF), "at": now_iso()})
+    redis(svc, "SLAVEOF", *REPLICA_OF)
+    if NO_DOCKER:
+        return
+    info = service_exec(svc, ["redis-cli", "INFO", "replication"])[1]
+    need("role:slave" in info or "role:replica" in info, "%s did not become a replica" % svc)
+    say("%s is a read-only replica now" % svc)
+    time.sleep(10)
+
+
+def undo_redis_made_replica(keep):
+    d = read_json(os.path.join(keep, "replica.json"))
+    out = service_exec(d["store"], ["redis-cli", "SLAVEOF", "NO", "ONE"])[1]
+    say("%s is a primary again (%s)" % (d["store"], out.strip()))
+    if NO_DOCKER:
+        return
+    time.sleep(10)
+    rounds = warm_up()
+    say("warm-up: " + ("clean after %d rounds" % rounds if rounds else "never clean"))
+
+
 RECIPES = {
+    "redis_made_replica": (redis_made_replica, undo_redis_made_replica),
+    "graph_redis_password": (graph_redis_password, undo_graph_redis_password),
     "drop_follower": (drop_follower, undo_drop_follower),
     "unique_url_index": (unique_url_index, undo_unique_url_index),
     "edit_password": (edit_password, undo_edit_password),
@@ -865,6 +1044,14 @@ def save_evidence(out_dir, since_iso, start_epoch):
         text = compose_cmd(["logs", "--no-color", "--no-log-prefix", "--since", since_iso, name], capture=True)
         with open(os.path.join(out_dir, "logs", name + ".log"), "w", encoding="utf-8") as f:
             f.write(text or "")
+    lines = [compose_cmd(["ps", "-a"], capture=True) or "", "", "Containers that are not running:"]
+    for cid in compose_cmd(["ps", "-a", "-q"], capture=True).split():   # what an engineer on call sees with docker ps
+        r = subprocess.run(["docker", "inspect", "-f", "{{.Name}} status={{.State.Status}} exit_code={{.State.ExitCode}} restarts={{.RestartCount}} error={{.State.Error}}", cid],
+                           text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if "status=running" not in r.stdout:
+            lines.append(r.stdout.strip())
+    with open(os.path.join(out_dir, "containers.txt"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
     q = "/api/traces?service=nginx-web-server&limit=1500&start=%d&end=%d" % (int(start_epoch * 1_000_000), int(time.time() * 1_000_000))
     with open(os.path.join(out_dir, "traces.json"), "w", encoding="utf-8") as f:
         f.write(http("GET", q, host=JAEGER)[2])
@@ -918,6 +1105,7 @@ def apply(world):
     write_file_changes(world, BASE)
     for f in files:
         say("changed " + f)
+    recreate(world.get("recreate", []))
     restart(world.get("restart", []), world.get("settle_seconds", 15))
     effect = do_trigger(world["trigger"]) if world.get("trigger") else None
 
@@ -959,6 +1147,7 @@ def revert(world):
         done = os.path.join(BACKUP, "_done", "%s-%d" % (wid, int(time.time())))
         os.makedirs(os.path.dirname(done), exist_ok=True)
         shutil.move(keep, done)
+    recreate(world.get("recreate", []))
     restart(world.get("restart", []), world.get("settle_seconds", 15))
     print("probes after the revert")
     left = failing(run_probes(world.get("extra_probes", [])))
@@ -994,12 +1183,42 @@ def measure_decoy(world):
     return not changed and clean
 
 
+def measure_drafts(only_safe):
+    """Measure every draft world, one after another. Stops at the first world that does not
+    leave the system clean. With only_safe, worlds that change data in a store are left out."""
+    table = []
+    for world in load_worlds():
+        if world["status"] != "draft":
+            continue
+        if only_safe and any("recipe" in c for c in world["changes"]):
+            table.append((world["id"], "left out: it changes data, measure it while you watch"))
+            continue
+        print("\n" + "=" * 20 + " " + world["id"] + " " + world["title"])
+        try:
+            clean = measure(world)
+        except SystemExit as exc:                     # die(): this world could not even be applied
+            table.append((world["id"], "NOT MEASURED: stopped before any change (see above)"))
+            if applied_worlds():
+                table.append((world["id"], "STILL APPLIED. Run: world.py revert " + world["id"]))
+                break
+            continue
+        now = get_world(world["id"])
+        table.append((world["id"], "probes changed: %s%s" % (", ".join(now["probes_changed"]) or "NONE", "" if clean else "   NOT CLEAN AFTER THE REVERT")))
+        if not clean:
+            break
+    print("\n" + "=" * 20 + " drafts measured")
+    for wid, text in table:
+        print("  %-7s %s" % (wid, text))
+
+
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
     if cmd == "probe":
         print("\nfailing: " + (", ".join(failing(run_probes(argv[2:]))) or "none"))
     elif cmd == "status":
         print("applied worlds: " + (", ".join(applied_worlds()) or "none"))
+    elif cmd == "measure-drafts":
+        measure_drafts(only_safe="--all" not in argv)
     elif cmd in ("apply", "revert", "measure", "decoy") and len(argv) == 3:
         {"apply": apply, "revert": revert, "measure": measure, "decoy": measure_decoy}[cmd](get_world(argv[2]))
     else:
@@ -1007,6 +1226,19 @@ def main(argv):
         return 2
     return 0
 
+
+
+# ---------------------------------------------------------------- held-out worlds
+# The recipes and probes of the held-out worlds live in world_private.py, which is not in git,
+# so that the author of an agent cannot read what the hidden worlds change. Without that file
+# this program runs the public worlds only.
+PRIVATE_PROBES = None
+try:
+    import world_private as _world_private
+except ImportError:
+    _world_private = None
+if _world_private is not None:
+    _world_private.register(sys.modules[__name__])
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv))

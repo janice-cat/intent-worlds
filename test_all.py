@@ -231,12 +231,12 @@ def test_the_cases_of_a_world_differ_in_its_own_two_entries_only():
 def test_every_real_scenario_has_100_decisions():
     worlds = W.load_worlds()
     for w in worlds:
-        for case in (scenario.CASES if w["kind"] == "fault" else ("C",)):
+        for case in scenario.cases_of(w):
             text, n, ref = scenario.decisions_text(worlds, w["id"], case)
             assert n == 100 and text.count("\n## D-") == 100 and "{first}" not in text, (w["id"], case, n)
             assert (ref != "") == (case in ("A", "B", "HA", "HB")), (w["id"], case, ref)
             assert len(set(x[0] for x in entries(text))) == 100, (w["id"], case, "two entries share an id and title")
-        if w["kind"] == "fault":
+        if "hard" in w:
             assert set(w["hard"]) == {"HA", "HB", "HN"} and all(h["why"].strip() for h in w["hard"].values()), w["id"]
 
 
@@ -294,7 +294,7 @@ def test_the_catalogue_is_consistent():
         if w["kind"] == "fault":
             assert w["decision"]["A"] != w["decision"]["B"] and w["root_cause"]["places"], w["id"]
             for spec in w["root_cause"]["places"] + w["root_cause"]["other_end"]:
-                assert spec.get("store") in grade.STORES or any(c.get("file") == spec["file"] for c in w["changes"]) or not spec.get("changed"), (w["id"], spec)
+                assert "resource" in spec or spec.get("store") in grade.STORES or any(c.get("file") == spec["file"] for c in w["changes"]) or not spec.get("changed"), (w["id"], spec)
 
 
 def test_a_decoy_world_keeps_the_cause_of_its_base_and_adds_one_entry():

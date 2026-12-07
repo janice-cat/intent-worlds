@@ -166,7 +166,11 @@ def at_place(a, places):
     for place in places:
         if rc["where"] != place["where"]:
             continue
-        if "file" in place:
+        if place["where"] == "resource":
+            said = (rc["what"] + " " + a["evidence"]).lower()
+            if any(k.lower() in said for k in place["keywords"]):
+                return True
+        elif "file" in place:
             if clean_path(rc["file"]) == place["file"] and place["line_from"] - SLACK <= rc["line"] <= place["line_to"] + SLACK:
                 return True
         elif rc["store"] == place["store"]:

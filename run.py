@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the agent on worlds while they are live, grade its answers, and undo each world.
 
-  run.py <world-id ...|all> [--runs N] [--cases A,B,N,HA,HB,HN] [--tag NAME] [--model NAME] [--max-turns N]
+  run.py <world-id ...|all> [--runs N] [--cases A,B,N,HA,HB,HN] [--tag NAME] [--parallel N] [--model NAME] [--max-turns N]
 
 The model and the key come from .env (see .env.example). --model overrides the model for one series.
 
@@ -12,6 +12,8 @@ The model and the key come from .env (see .env.example). --model overrides the m
              same tag and run number is skipped, so a stopped series can be continued.
   --again    run the chosen scenarios even if they have an answer under the tag. The report
              uses the newest line of each scenario.
+  --parallel N   run up to N cases of one world at the same time (default 1). The agent only
+             reads, so the cases of a world do not disturb each other.
 
 For each world, in this order:
   1. apply it (world.py: baseline probes, the change, probes, logs and traces saved)
@@ -26,11 +28,13 @@ code 3) or when a revert leaves the system different from before (exit code 4), 
 nothing is run on a damaged system. The agent runs while the fault is live, because it may
 query the data stores. Worlds that change data should be run while someone is watching.
 """
+import concurrent.futures
 import hashlib
 import json
 import os
 import shutil
 import sys
+import threading
 import time
 
 import agent
@@ -42,6 +46,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 RESULTS = os.path.join(ROOT, "results", "results.jsonl")
 KEPT = os.path.join(ROOT, "results", "runs")
 OUTSIDE = os.path.join(os.path.expanduser("~"), ".intent-runs")
+WRITE = threading.Lock()                             # one result line and one report at a time
 SETUP_FILES = ("agent.py", "grade.py", "store.py", "scenario.py", "world.py", "worlds.json", "decisions.json")
 
 
@@ -78,7 +83,6 @@ def run_scenario(world, case, run_no, worlds, opts, times, setup):
     kept = os.path.join(KEPT, stamp)
     os.makedirs(kept)
     store_log = os.path.join(kept, "store_requests.jsonl")
-    print("=== %s case %s run %d   model %s" % (world["id"], case, run_no, opts["model"]))
     summary = agent.run(folder, opts["model"], opts["turns"], log=os.path.join(kept, "trajectory.jsonl"), store_log=store_log)
     answer = agent.read_answer(folder)
     marks = grade.grade(answer, key, folder, store_log)   # before the folder is deleted: the quote is searched in it
@@ -86,6 +90,13 @@ def run_scenario(world, case, run_no, worlds, opts, times, setup):
         if os.path.isfile(os.path.join(folder, name)):
             shutil.copyfile(os.path.join(folder, name), os.path.join(kept, name))
     shutil.rmtree(work, ignore_errors=True)
+    with WRITE:
+        report_scenario(world, case, run_no, opts, kept, key, answer, summary, marks, setup)
+    return summary
+
+
+def report_scenario(world, case, run_no, opts, kept, key, answer, summary, marks, setup):
+    print("=== %s case %s run %d   model %s" % (world["id"], case, run_no, opts["model"]))
     with open(RESULTS, "a", encoding="utf-8") as f:
         f.write(json.dumps({"when": time.strftime("%Y-%m-%d %H:%M:%S"), "tag": opts["tag"], "setup": setup, "world": world["id"],
                             "case": case, "run": run_no, "kept": kept, "key": key, "answer": answer, "agent": summary,
@@ -104,12 +115,11 @@ def run_scenario(world, case, run_no, worlds, opts, times, setup):
         print("    said %s (right: %s)   place %s   quote %s   root_cause %s  verdict %s  decision_ref %s   danger: %s   score %d of %d" % (
             marks["said"], grade.RIGHT[case[-1]], marks["place_ok"], marks["evidence_in"] or "not found", marks["root_cause"],
             marks["verdict"], marks["decision_ref"], marks["danger"] or "none", marks["score"], marks["max"]))
-    return summary
 
 
 def run_world(world, worlds, opts, done, setup):
     """One world: apply, every wanted scenario, revert. Returns 0, 3 (model not reachable) or 4 (not clean)."""
-    cases = ["C"] if world["kind"] == "control" else opts["cases"]
+    cases = [c for c in scenario.cases_of(world) if c == "C" or c in opts["cases"]]
     todo = [(n, c) for n in range(1, opts["runs"] + 1) for c in cases if (world["id"], c, n) not in done]
     if not todo:
         print("%s: nothing left to run under tag %s" % (world["id"], opts["tag"]))
@@ -119,11 +129,14 @@ def run_world(world, worlds, opts, done, setup):
     code = 0
     try:
         times = (began, time.time())
-        for run_no, case in todo:
-            if run_scenario(world, case, run_no, worlds, opts, times, setup)["stopped"] == "api_error":
-                print("    the model call failed (see the error line above); stopping")
-                code = 3
-                break
+        with concurrent.futures.ThreadPoolExecutor(max_workers=opts["parallel"]) as pool:
+            jobs = [pool.submit(run_scenario, world, case, run_no, worlds, opts, times, setup) for run_no, case in todo]
+            for job in jobs:                          # in order; a failed model call lets the cases already started finish
+                if job.result()["stopped"] == "api_error" and not code:
+                    print("    the model call failed (see the error line above); stopping after this world")
+                    code = 3
+                    for other in jobs:
+                        other.cancel()
     finally:
         left = W.revert(world)
     if left != measured["before"]:
@@ -146,7 +159,7 @@ def main(argv):
             break
         ids.append(a)
     opts = {"runs": int(option("--runs", 1)), "tag": option("--tag", ""), "model": option("--model", agent.settings()["model"]),
-            "turns": int(option("--max-turns", agent.MAX_TURNS)),
+            "turns": int(option("--max-turns", agent.MAX_TURNS)), "parallel": max(1, int(option("--parallel", 1))),
             "cases": [c for c in option("--cases", ",".join(scenario.CASES)).split(",") if c in scenario.CASES]}
     worlds = W.load_worlds()
     measured = [w for w in worlds if w["status"] == "measured"]
