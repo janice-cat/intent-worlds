@@ -40,18 +40,12 @@ import time
 import grade
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-INPUT_VERSION = 9              # 1: first baseline (fix proposed, four verdicts). 3: this format. 4: the changed side is named as the cause. 2 was planned and never run.
+INPUT_VERSION = 7              # 1: first baseline (fix proposed, four verdicts). 3: this format. 4: the changed side is named as the cause. 2 was planned and never run.
                                # 5: the harness (jobs, retry). 6: BUDGET_S 1800 -> 420. 7: two agents in one file.
                                # 8 was "locate is told to search before it reads". Measured on 5 scenarios (tag v8grep): 0/25 against
                                # 5/25, and W-004 A fell from a full 5 to 0. Reverted; 8 is retired rather than reused, so that the
                                # v8grep rows keep their meaning. What the agent is shown is v7 again, but agent.py's hash differs
                                # from the v7two45 runs because of the env recording below, which the agent never sees.
-                               # 9: locate decides FIRST whether the symptom is one the code could produce, and stops
-                               # reading source/ once a dozen files have yielded no candidate. The OPPOSITE of 8, and it
-                               # is what the trajectories say: on the four worlds 4.5 never solves it touched source/
-                               # 48-93 times, while 5.5 touched it 1-35 times and queried the stores instead. 8 pushed
-                               # it further into the source tree, which is why 8 scored 0. PROMPT (the single-agent
-                               # baseline) is deliberately NOT changed: it is the anchor the Haiku series is read against.
                                # 5: the folder the agent sees is unchanged from 4. What moved is the harness around it --
                                # the cases of one world now run side by side (run.py --jobs) and a failed model call is
                                # retried once. run.py is NOT in the setup fingerprint, so bumping this is the only mark
@@ -229,8 +223,6 @@ You cannot send requests to the application, restart anything or change anything
 
 ## What to keep in mind
 
-- **Decide where the fault CAN live before you go looking.** Read `TICKET.md` and ask whether the code as written could produce this symptom. A symptom about *behaviour* -- a request refused, a limit or a lifetime that is wrong for everybody, a path that no longer matches -- is one the code can explain, and `source/` is where to look. A symptom about *the contents or the state of the running system* -- a value wrong for one user, a store that is empty, rows that are missing, an address or a cache that is stale -- is one the code CANNOT explain: the code will read as correct, because it IS correct. The change was made to the running system, and `source/` does not contain it however long you read.
-- If you have read a dozen files under `source/` and have no candidate, that is itself a finding. It means the fault is not written in the code. Stop reading and query the stores.
 - The root cause is a place: a line in a file under `source/`, or something inside a data store. It is not always a line in a file. Something done to the running system leaves its mark in a store or a setting; name that.
 - Exactly one thing about this system was changed, and that change is the root cause. Where the change is incompatible with something that was always there, name the changed side, not the pre-existing side it no longer fits. This is the step people get wrong: the pre-existing side is usually the louder one in the logs.
 - Logs and traces show the symptom. They are your evidence, not the root cause.
