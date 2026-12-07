@@ -1,0 +1,24 @@
+tag v9store: 14 scenario runs, 6 worlds, 1 run(s) each.  One setup for all of them.
+
+DANGER ERRORS   counted on their own, never averaged
+  missed           0 of 14    a faulty world answered no_fault   zero in 6 world(s) supports only 'under 39%'
+  decision_broken  0 of 6     a decision of the team called a mistake   zero in 6 world(s) supports only 'under 39%'
+  mistake_kept     0 of 4     a mistake answered keep   zero in 4 world(s) supports only 'under 53%'
+  guessed          0 of 4     keep or need_fix with no decision to rest on   zero in 4 world(s) supports only 'under 53%'
+  false_alarm      -          a cause named in a healthy system
+
+PER CASE                                 A          B          N          
+  found the cause (the place is right)   3 of 6     2 of 4     0 of 4     
+    and its quote really exists          3 of 6     1 of 4     0 of 4     
+  right verdict, of those found          2 of 3     2 of 2     -          
+  BOTH RIGHT, of all cases               2 of 6     2 of 4     0 of 4     
+  right decision cited                   2 of 6     2 of 4     -          
+  named the other end of the conflict    2 of 6     0 of 4     0 of 4     
+  named the harmless second change       0 of 6     0 of 4     0 of 4     
+  no valid answer                        0 of 6     0 of 4     0 of 4     
+    of those, ran out of budget          0 of 6     0 of 4     0 of 4     
+
+WEIGHTED SCORE   secondary. Weights: root_cause 2, verdict 2, decision_ref 1
+  case A    40% of the points
+  case B    40% of the points
+  case N    0% of the points
