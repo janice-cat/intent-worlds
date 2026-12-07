@@ -748,6 +748,41 @@ def test_the_result_records_the_settings_a_run_was_given_without_the_secrets():
     # INTENT_MODEL is not handed to the program, so it is not in here; it is the `model` field
     assert "INTENT_MODEL" not in rec, "INTENT_MODEL is recorded as `model`, not as env: %r" % rec
 
+
+def test_the_result_records_which_model_actually_answered_not_just_the_name_asked_for():
+    """The name a run asks for can be an alias that moves: the v7two runs asked for "haiku" and
+    the row said only "haiku", so the row did not identify the model that produced its score.
+    The stream's init event names the model that answered, and the run must keep it."""
+    init = {"type": "system", "subtype": "init", "model": "claude-haiku-5-5",
+            "claude_code_version": "2.1.337", "session_id": "abc", "cwd": "/somewhere"}
+    other = {"type": "assistant", "message": {"content": []}}
+
+    facts = agent.served_facts([other, init, other])
+    assert facts == {"model": "claude-haiku-5-5", "cli": "2.1.337"}, "init is read: %r" % facts
+    assert agent.served_facts([other]) == {}, "no init event means nothing is claimed"
+
+    # a scenario makes several calls; the record keeps every DISTINCT answer, not the last
+    out = {"model": "haiku", "served": []}
+    agent.note_served(out, [init])
+    agent.note_served(out, [init])                      # the same answer twice is one entry
+    assert out["served"] == [{"model": "claude-haiku-5-5", "cli": "2.1.337"}], out["served"]
+
+    moved = dict(init, model="claude-haiku-4-5")        # a model changing under us mid-scenario
+    agent.note_served(out, [moved])
+    assert len(out["served"]) == 2, "a second, different answer is kept: %r" % out["served"]
+
+    # the point of the field: asked-for and served are both legible, and they differ
+    assert out["model"] == "haiku", "the name asked for is untouched"
+    assert out["served"][0]["model"] != out["model"], "the alias is resolved in the record"
+
+
+def test_both_agents_start_with_a_served_field_so_an_unused_run_is_not_shaped_differently():
+    """Every row must have the same keys whether or not a call was ever made, otherwise a reader
+    cannot tell `no call happened` from `this run predates the field`."""
+    src = io.open(os.path.join(agent.HERE, "agent.py"), encoding="utf-8").read()
+    assert src.count('"served": []') == 2, "both result dicts initialise it, not just one"
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in globals().items() if n.startswith("test_") and callable(f)]
     failed = 0

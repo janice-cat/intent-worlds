@@ -361,6 +361,33 @@ def recorded_env():
     return {k: ("set" if looks_secret(k, v) else v) for k, v in sorted(settings()["env"].items())}
 
 
+def served_facts(events):
+    """What actually answered, read back from the stream's own `init` event: the model id the
+    program resolved to, and the version of the program.
+
+    `model` in a result is the name we ASKED for, and a name can be an alias that moves. The
+    v7two runs asked for "haiku" and the row recorded only that, so the row did not say which
+    model produced its score; recovering it afterwards meant reading 70 session transcripts.
+    The init event states it outright, so the run writes it down instead of leaving it to be
+    reconstructed."""
+    for ev in events:
+        if ev.get("type") == "system" and ev.get("subtype") == "init":
+            return {"model": ev.get("model"), "cli": ev.get("claude_code_version")}
+    return {}
+
+
+def note_served(out, events):
+    """Add one call's init facts to the result, keeping every DISTINCT answer rather than the last.
+
+    A scenario makes several calls -- follow-ups, a retry, and in the two-stage agent both stages --
+    and they are not guaranteed to be served the same way. Keeping the set is what would show a
+    model moving under us mid-scenario; keeping only the last would hide exactly that."""
+    seen = out.setdefault("served", [])
+    facts = served_facts(events)
+    if facts and facts not in seen:
+        seen.append(facts)
+
+
 def prepare(folder):
     """Put the answer format, the store command and its description into the incident folder."""
     for name, text in (("ANSWER_FORMAT.md", ANSWER_FORMAT), ("STORE_TOOL.md", STORE_TOOL), ("store.py", STORE_WRAPPER)):
@@ -480,7 +507,7 @@ def run_baseline(folder, model=None, max_turns=MAX_TURNS, log=None, store_log=No
     prepare(folder)
     model = model or settings()["model"]
     out = {"agent": "baseline", "input_version": INPUT_VERSION, "model": model, "auth": settings()["auth"],
-           "env": recorded_env(), "turns": 0, "tool_calls": {},
+           "env": recorded_env(), "served": [], "turns": 0, "tool_calls": {},
            "input_tokens": 0, "output_tokens": 0, "notional_cost_usd": None, "answer_written": False, "stopped": None,
            "error": None, "follow_ups": 0, "outside_folder": [], "other_commands": [], "denials": 0, "retries": 0}
     started, session, text = time.time(), None, PROMPT
@@ -492,6 +519,7 @@ def run_baseline(folder, model=None, max_turns=MAX_TURNS, log=None, store_log=No
             out["stopped"] = "over_budget"
             break
         events, result, err = call_claude(folder, text, model, max_turns, session, binary, store_log, timeout=left)
+        note_served(out, events)
         if log:
             write_log(log, started, text, events)
         counts, outside, odd = audit(events, folder)
@@ -686,6 +714,7 @@ def one_stage(out, name, folder, prompt, checker, filename, model, max_turns, de
             return None, "over_budget"
         events, result, err = call_claude(folder, text, model, max_turns, session, binary, store_log,
                                           timeout=left, tools=tools, allowed=allowed)
+        note_served(out, events)
         if log:
             write_log(log, started, text, events)
         counts, outside, odd = audit(events, folder)
@@ -739,7 +768,7 @@ def run_two_stage(folder, model=None, max_turns=MAX_TURNS, log=None, store_log=N
     what the two stages wrote: a stage that writes answer.json itself is not taken at its word."""
     model = model or settings()["model"]
     out = {"agent": "two-stage", "input_version": INPUT_VERSION, "model": model, "auth": settings()["auth"],
-           "env": recorded_env(), "turns": 0,
+           "env": recorded_env(), "served": [], "turns": 0,
            "tool_calls": {}, "input_tokens": 0, "output_tokens": 0, "notional_cost_usd": None, "answer_written": False,
            "stopped": None, "error": None, "follow_ups": 0, "outside_folder": [], "other_commands": [], "denials": 0,
            "retries": 0, "stage_turns": {"locate": 0, "adjudicate": 0}}
