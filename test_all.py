@@ -755,11 +755,28 @@ def test_the_result_records_which_model_actually_answered_not_just_the_name_aske
     The stream's init event names the model that answered, and the run must keep it."""
     init = {"type": "system", "subtype": "init", "model": "claude-haiku-5-5",
             "claude_code_version": "2.1.337", "session_id": "abc", "cwd": "/somewhere"}
-    other = {"type": "assistant", "message": {"content": []}}
+    other = {"type": "assistant", "message": {"content": [], "model": "claude-haiku-5-5"}}
 
     facts = agent.served_facts([other, init, other])
     assert facts == {"model": "claude-haiku-5-5", "cli": "2.1.337"}, "init is read: %r" % facts
-    assert agent.served_facts([other]) == {}, "no init event means nothing is claimed"
+    assert agent.served_facts([]) == {}, "an empty stream claims nothing"
+
+    # the two places disagree: init gives the family name, the messages give the dated snapshot,
+    # and the dated one is what pins the weights, so it is the one recorded
+    dated = {"type": "assistant", "message": {"content": [], "model": "claude-haiku-4-5-20251001"}}
+    loose = {"type": "system", "subtype": "init", "model": "claude-haiku-4-5",
+             "claude_code_version": "2.1.337"}
+    f = agent.served_facts([loose, dated, dated])
+    assert f["model"] == "claude-haiku-4-5-20251001", "the dated snapshot wins over init: %r" % f
+    assert f["cli"] == "2.1.337", "the program version still comes from init: %r" % f
+
+    # init alone is the fallback when the run produced no assistant message
+    assert agent.served_facts([loose])["model"] == "claude-haiku-4-5", "init is the fallback"
+
+    # a session served by more than one model keeps both, rather than quietly picking one
+    two = agent.served_facts([loose, dated, {"type": "assistant",
+                                             "message": {"content": [], "model": "other-model"}}])
+    assert two.get("also") == ["other-model"], "the second model is not dropped: %r" % two
 
     # a scenario makes several calls; the record keeps every DISTINCT answer, not the last
     out = {"model": "haiku", "served": []}

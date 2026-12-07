@@ -368,12 +368,25 @@ def served_facts(events):
     `model` in a result is the name we ASKED for, and a name can be an alias that moves. The
     v7two runs asked for "haiku" and the row recorded only that, so the row did not say which
     model produced its score; recovering it afterwards meant reading 70 session transcripts.
-    The init event states it outright, so the run writes it down instead of leaving it to be
-    reconstructed."""
+    Two places in the stream name a model and they do NOT agree. The init event gives the
+    floating family name ("claude-haiku-4-5"); every assistant message gives the dated snapshot
+    ("claude-haiku-4-5-20251001"). The dated one is the one that pins the weights, so it wins and
+    init is only the fallback for a run that produced no assistant message at all."""
+    init = next((e for e in events
+                 if e.get("type") == "system" and e.get("subtype") == "init"), None)
+    answered = []
     for ev in events:
-        if ev.get("type") == "system" and ev.get("subtype") == "init":
-            return {"model": ev.get("model"), "cli": ev.get("claude_code_version")}
-    return {}
+        if ev.get("type") == "assistant":
+            m = (ev.get("message") or {}).get("model")
+            if m and m not in answered:
+                answered.append(m)
+    if init is None and not answered:
+        return {}
+    facts = {"model": answered[0] if answered else (init or {}).get("model"),
+             "cli": (init or {}).get("claude_code_version")}
+    if len(answered) > 1:                             # one session served by more than one model
+        facts["also"] = answered[1:]
+    return facts
 
 
 def note_served(out, events):
