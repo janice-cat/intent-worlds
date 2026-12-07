@@ -1,0 +1,62 @@
+{
+  "agent": [
+    "two-stage"
+  ],
+  "auth": [
+    "subscription"
+  ],
+  "cases": [
+    "A",
+    "B",
+    "N"
+  ],
+  "code_at_materialization": {
+    "git": null,
+    "module_sha256": {
+      "agent.py": "2bdb16ad2d29fb08",
+      "grade.py": "430452e29bbc67d1",
+      "report.py": "d681bb1af50612af",
+      "run.py": "9b5d67f047e46f02",
+      "scenario.py": "38cbbb950ade08f6",
+      "store.py": "223c2f8b56f40dd9",
+      "world.py": "0eb7a19e8dab2d01"
+    }
+  },
+  "env": [],
+  "first_started": "2026-12-06 21:13:04",
+  "input_version": [
+    7
+  ],
+  "jobs": [
+    3
+  ],
+  "last_finished": "2026-12-06 21:49:11",
+  "model_asked_for": [
+    "haiku"
+  ],
+  "model_served": [],
+  "note": null,
+  "parent": null,
+  "runs_per_scenario": [
+    1,
+    2,
+    3
+  ],
+  "scenarios": 9,
+  "setup_fingerprints": [
+    {
+      "agent.py": "bd73c3b0ccee",
+      "decisions.json": "d141e734591b",
+      "grade.py": "430452e29bbc",
+      "input_version": 7,
+      "scenario.py": "38cbbb950ade",
+      "store.py": "223c2f8b56f4",
+      "world.py": "0eb7a19e8dab",
+      "worlds.json": "752aad5b60cd"
+    }
+  ],
+  "tag": "v7two-W005",
+  "worlds": [
+    "W-005"
+  ]
+}

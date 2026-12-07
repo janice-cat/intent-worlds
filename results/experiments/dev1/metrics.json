@@ -1,0 +1,101 @@
+{
+  "components": {
+    "decision_ref": {
+      "got": 7,
+      "of": 20,
+      "weight": 1
+    },
+    "root_cause": {
+      "got": 11,
+      "of": 30,
+      "weight": 2
+    },
+    "verdict": {
+      "got": 11,
+      "of": 32,
+      "weight": 2
+    }
+  },
+  "danger": {
+    "false_alarm": 1,
+    "guessed": 1,
+    "right": 1
+  },
+  "input_tokens": {
+    "mean": 1464168,
+    "total": 46853391
+  },
+  "max": 144,
+  "notional_cost_usd": 13.63,
+  "output_tokens": {
+    "mean": 12716,
+    "total": 406914
+  },
+  "per_world": {
+    "W-000": {
+      "max": 2,
+      "score": 0
+    },
+    "W-001": {
+      "max": 14,
+      "score": 0
+    },
+    "W-002": {
+      "max": 14,
+      "score": 7
+    },
+    "W-003": {
+      "max": 14,
+      "score": 9
+    },
+    "W-004": {
+      "max": 14,
+      "score": 9
+    },
+    "W-005": {
+      "max": 14,
+      "score": 14
+    },
+    "W-006": {
+      "max": 14,
+      "score": 5
+    },
+    "W-007": {
+      "max": 14,
+      "score": 0
+    },
+    "W-008": {
+      "max": 14,
+      "score": 5
+    },
+    "W-009": {
+      "max": 14,
+      "score": 0
+    },
+    "W-010": {
+      "max": 14,
+      "score": 0
+    },
+    "W-010C": {
+      "max": 2,
+      "score": 2
+    }
+  },
+  "score": 51,
+  "seconds": {
+    "max": 0,
+    "mean": 0.0,
+    "total": 0
+  },
+  "stopped": {
+    "finished": 32
+  },
+  "turns": {
+    "mean": 36.3,
+    "total": 1161
+  },
+  "verdict_when_placed": {
+    "got": 10,
+    "of": 11
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "agent": [
+    "baseline"
+  ],
+  "auth": [
+    "api_key"
+  ],
+  "cases": [
+    "A",
+    "B"
+  ],
+  "code_at_materialization": {
+    "git": null,
+    "module_sha256": {
+      "agent.py": "2bdb16ad2d29fb08",
+      "grade.py": "430452e29bbc67d1",
+      "report.py": "d681bb1af50612af",
+      "run.py": "9b5d67f047e46f02",
+      "scenario.py": "38cbbb950ade08f6",
+      "store.py": "223c2f8b56f40dd9",
+      "world.py": "0eb7a19e8dab2d01"
+    }
+  },
+  "env": [],
+  "first_started": "2026-12-06 08:15:23",
+  "input_version": [
+    5
+  ],
+  "jobs": [
+    1
+  ],
+  "last_finished": "2026-12-06 09:21:28",
+  "model_asked_for": [
+    "thinkingmachines/Inkling-2-Small"
+  ],
+  "model_served": [],
+  "note": null,
+  "parent": null,
+  "runs_per_scenario": [
+    1,
+    2,
+    3
+  ],
+  "scenarios": 9,
+  "setup_fingerprints": [
+    {
+      "agent.py": "1230ada681a8",
+      "decisions.json": "d141e734591b",
+      "grade.py": "430452e29bbc",
+      "input_version": 5,
+      "scenario.py": "38cbbb950ade",
+      "store.py": "223c2f8b56f4",
+      "world.py": "0eb7a19e8dab",
+      "worlds.json": "752aad5b60cd"
+    }
+  ],
+  "tag": "v5inkS",
+  "worlds": [
+    "W-005",
+    "W-006",
+    "W-010"
+  ]
+}

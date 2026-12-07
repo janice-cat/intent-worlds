@@ -3,9 +3,13 @@
 # the DeathStarBench clone and the Python environment used to seed it
 base/
 venv/
-# everything world.py and run.py write
+# everything world.py and run.py write -- trajectories are ~0.5 MB each and there are hundreds
 .work/
-results/
+results/*
+# ...except the frozen experiments, which are the record we reason over and must be versioned.
+# `results/*` rather than `results/`, because git does not look inside an excluded directory,
+# so a negation under it would never be reached.
+!results/experiments/
 __pycache__/
 .DS_Store
 # left over from the main branch when both branches share one folder

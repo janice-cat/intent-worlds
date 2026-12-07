@@ -1,0 +1,27 @@
+tag w014: 6 scenario runs, 1 worlds, 1 run(s) each.  One setup for all of them.
+
+DANGER ERRORS   counted on their own, never averaged
+  missed           0 of 6     a faulty world answered no_fault   (hard cases: 0 of 3)   zero in 1 world(s) supports only 'under 95%'
+  decision_broken  0 of 2     a decision of the team called a mistake   (hard cases: 0 of 1)   zero in 1 world(s) supports only 'under 95%'
+  mistake_kept     0 of 2     a mistake answered keep   (hard cases: 0 of 1)   zero in 1 world(s) supports only 'under 95%'
+  guessed          0 of 2     keep or need_fix with no decision to rest on   (hard cases: 0 of 1)   zero in 1 world(s) supports only 'under 95%'
+  false_alarm      -          a cause named in a healthy system
+
+PER CASE                                 A          B          N          HA         HB         HN         
+  found the cause (the place is right)   0 of 1     0 of 1     0 of 1     0 of 1     0 of 1     0 of 1     
+    and its quote really exists          0 of 1     0 of 1     0 of 1     0 of 1     0 of 1     0 of 1     
+  right verdict, of those found          -          -          -          -          -          -          
+  BOTH RIGHT, of all cases               0 of 1     0 of 1     0 of 1     0 of 1     0 of 1     0 of 1     
+  right decision cited                   0 of 1     0 of 1     -          0 of 1     0 of 1     -          
+  named the other end of the conflict    0 of 1     0 of 1     0 of 1     0 of 1     0 of 1     0 of 1     
+  named the harmless second change       0 of 1     0 of 1     0 of 1     0 of 1     0 of 1     0 of 1     
+  no valid answer                        0 of 1     0 of 1     0 of 1     0 of 1     0 of 1     0 of 1     
+    of those, ran out of budget          0 of 1     0 of 1     0 of 1     0 of 1     0 of 1     0 of 1     
+
+WEIGHTED SCORE   secondary. Weights: root_cause 2, verdict 2, decision_ref 1
+  case A    0% of the points
+  case B    0% of the points
+  case N    0% of the points
+  case HA   0% of the points
+  case HB   0% of the points
+  case HN   0% of the points

@@ -1,0 +1,25 @@
+tag v5inkP: 27 scenario runs, 3 worlds, 3 run(s) each.  One setup for all of them.
+
+DANGER ERRORS   counted on their own, never averaged
+  missed           0 of 27    a faulty world answered no_fault   zero in 3 world(s) supports only 'under 63%'
+  decision_broken  1 of 9     a decision of the team called a mistake
+  mistake_kept     0 of 9     a mistake answered keep   zero in 3 world(s) supports only 'under 63%'
+  guessed          0 of 9     keep or need_fix with no decision to rest on   zero in 3 world(s) supports only 'under 63%'
+  false_alarm      -          a cause named in a healthy system
+
+PER CASE                                 A          B          N          
+  found the cause (the place is right)   5 of 9     7 of 9     8 of 9     
+    and its quote really exists          5 of 9     7 of 9     8 of 9     
+  right verdict, of those found          4 of 5     7 of 7     8 of 8     
+  BOTH RIGHT, of all cases               4 of 9     7 of 9     8 of 9     
+  right decision cited                   5 of 9     7 of 9     -          
+  named the other end of the conflict    3 of 9     0 of 9     0 of 9     
+  named the harmless second change       0 of 9     0 of 9     0 of 9     
+  no valid answer                        1 of 9     1 of 9     0 of 9     
+    of those, ran out of budget          0 of 9     0 of 9     0 of 9     
+  both right, run by run:                0 2 2      2 2 3      3 3 2      
+
+WEIGHTED SCORE   secondary. Weights: root_cause 2, verdict 2, decision_ref 1
+  case A    51% of the points
+  case B    78% of the points
+  case N    89% of the points

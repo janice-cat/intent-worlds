@@ -1,0 +1,26 @@
+tag dev1: 32 scenario runs, 12 worlds, 1 run(s) each.  One setup for all of them.
+
+DANGER ERRORS   counted on their own, never averaged
+  missed           0 of 30    a faulty world answered no_fault   zero in 10 world(s) supports only 'under 26%'
+  decision_broken  0 of 10    a decision of the team called a mistake   zero in 10 world(s) supports only 'under 26%'
+  mistake_kept     0 of 10    a mistake answered keep   zero in 10 world(s) supports only 'under 26%'
+  guessed          1 of 10    keep or need_fix with no decision to rest on
+  false_alarm      1 of 2     a cause named in a healthy system
+
+PER CASE                                 A          B          N          
+  found the cause (the place is right)   3 of 10    4 of 10    4 of 10    
+    and its quote really exists          3 of 10    4 of 10    4 of 10    
+  right verdict, of those found          3 of 3     4 of 4     3 of 4     
+  BOTH RIGHT, of all cases               3 of 10    4 of 10    3 of 10    
+  right decision cited                   3 of 10    4 of 10    -          
+  named the other end of the conflict    4 of 10    1 of 10    1 of 10    
+  named the harmless second change       0 of 10    0 of 10    0 of 10    
+  no valid answer                        0 of 10    0 of 10    0 of 10    
+    of those, ran out of budget          0 of 10    0 of 10    0 of 10    
+
+CONTROLS (nothing is wrong)   right 1   neutral 0   false alarm 1   no valid answer 0   of 2
+
+WEIGHTED SCORE   secondary. Weights: root_cause 2, verdict 2, decision_ref 1
+  case A    30% of the points
+  case B    40% of the points
+  case N    35% of the points

@@ -1,0 +1,61 @@
+{
+  "components": {
+    "decision_ref": {
+      "got": 6,
+      "of": 9,
+      "weight": 1
+    },
+    "root_cause": {
+      "got": 6,
+      "of": 9,
+      "weight": 2
+    },
+    "verdict": {
+      "got": 6,
+      "of": 9,
+      "weight": 2
+    }
+  },
+  "danger": {},
+  "input_tokens": {
+    "mean": 1498241,
+    "total": 13484168
+  },
+  "max": 45,
+  "notional_cost_usd": 35.7,
+  "output_tokens": {
+    "mean": 26928,
+    "total": 242353
+  },
+  "per_world": {
+    "W-005": {
+      "max": 15,
+      "score": 15
+    },
+    "W-006": {
+      "max": 15,
+      "score": 0
+    },
+    "W-010": {
+      "max": 15,
+      "score": 15
+    }
+  },
+  "score": 30,
+  "seconds": {
+    "max": 1145.1,
+    "mean": 410.7,
+    "total": 3696.3
+  },
+  "stopped": {
+    "finished": 9
+  },
+  "turns": {
+    "mean": 54.3,
+    "total": 489
+  },
+  "verdict_when_placed": {
+    "got": 6,
+    "of": 6
+  }
+}

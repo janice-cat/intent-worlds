@@ -1,0 +1,24 @@
+tag v5smoke: 6 scenario runs, 2 worlds, 1 run(s) each.  One setup for all of them.
+
+DANGER ERRORS   counted on their own, never averaged
+  missed           0 of 6     a faulty world answered no_fault   zero in 2 world(s) supports only 'under 78%'
+  decision_broken  0 of 2     a decision of the team called a mistake   zero in 2 world(s) supports only 'under 78%'
+  mistake_kept     0 of 2     a mistake answered keep   zero in 2 world(s) supports only 'under 78%'
+  guessed          0 of 2     keep or need_fix with no decision to rest on   zero in 2 world(s) supports only 'under 78%'
+  false_alarm      -          a cause named in a healthy system
+
+PER CASE                                 A          B          N          
+  found the cause (the place is right)   1 of 2     2 of 2     2 of 2     
+    and its quote really exists          1 of 2     2 of 2     2 of 2     
+  right verdict, of those found          1 of 1     2 of 2     2 of 2     
+  BOTH RIGHT, of all cases               1 of 2     2 of 2     2 of 2     
+  right decision cited                   1 of 2     2 of 2     -          
+  named the other end of the conflict    1 of 2     0 of 2     0 of 2     
+  named the harmless second change       0 of 2     0 of 2     0 of 2     
+  no valid answer                        0 of 2     0 of 2     0 of 2     
+    of those, ran out of budget          0 of 2     0 of 2     0 of 2     
+
+WEIGHTED SCORE   secondary. Weights: root_cause 2, verdict 2, decision_ref 1
+  case A    50% of the points
+  case B    100% of the points
+  case N    100% of the points

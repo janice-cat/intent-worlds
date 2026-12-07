@@ -1,0 +1,26 @@
+tag v7two: 35 scenario runs, 13 worlds, 1 run(s) each.  One setup for all of them.
+
+DANGER ERRORS   counted on their own, never averaged
+  missed           0 of 33    a faulty world answered no_fault   zero in 11 world(s) supports only 'under 24%'
+  decision_broken  3 of 11    a decision of the team called a mistake
+  mistake_kept     0 of 11    a mistake answered keep   zero in 11 world(s) supports only 'under 24%'
+  guessed          1 of 11    keep or need_fix with no decision to rest on
+  false_alarm      1 of 2     a cause named in a healthy system
+
+PER CASE                                 A          B          N          
+  found the cause (the place is right)   10 of 11   8 of 11    9 of 11    
+    and its quote really exists          10 of 11   8 of 11    9 of 11    
+  right verdict, of those found          5 of 10    6 of 8     8 of 9     
+  BOTH RIGHT, of all cases               5 of 11    6 of 11    8 of 11    
+  right decision cited                   8 of 11    6 of 11    -          
+  named the other end of the conflict    0 of 11    1 of 11    1 of 11    
+  named the harmless second change       0 of 11    0 of 11    0 of 11    
+  no valid answer                        0 of 11    0 of 11    0 of 11    
+    of those, ran out of budget          0 of 11    0 of 11    0 of 11    
+
+CONTROLS (nothing is wrong)   right 0   neutral 1   false alarm 1   no valid answer 0   of 2
+
+WEIGHTED SCORE   secondary. Weights: root_cause 2, verdict 2, decision_ref 1
+  case A    69% of the points
+  case B    62% of the points
+  case N    77% of the points

@@ -1,0 +1,22 @@
+tag v8grep: 5 scenario runs, 5 worlds, 1 run(s) each.  One setup for all of them.
+
+DANGER ERRORS   counted on their own, never averaged
+  missed           0 of 5     a faulty world answered no_fault   zero in 5 world(s) supports only 'under 45%'
+  decision_broken  0 of 5     a decision of the team called a mistake   zero in 5 world(s) supports only 'under 45%'
+  mistake_kept     -          a mistake answered keep
+  guessed          -          keep or need_fix with no decision to rest on
+  false_alarm      -          a cause named in a healthy system
+
+PER CASE                                 A          
+  found the cause (the place is right)   0 of 5     
+    and its quote really exists          0 of 5     
+  right verdict, of those found          -          
+  BOTH RIGHT, of all cases               0 of 5     
+  right decision cited                   0 of 5     
+  named the other end of the conflict    1 of 5     
+  named the harmless second change       0 of 5     
+  no valid answer                        1 of 5     
+    of those, ran out of budget          1 of 5     
+
+WEIGHTED SCORE   secondary. Weights: root_cause 2, verdict 2, decision_ref 1
+  case A    0% of the points

@@ -1,0 +1,53 @@
+{
+  "components": {
+    "decision_ref": {
+      "got": 0,
+      "of": 4,
+      "weight": 1
+    },
+    "root_cause": {
+      "got": 0,
+      "of": 6,
+      "weight": 2
+    },
+    "verdict": {
+      "got": 0,
+      "of": 6,
+      "weight": 2
+    }
+  },
+  "danger": {},
+  "input_tokens": {
+    "mean": 3155525,
+    "total": 18933150
+  },
+  "max": 28,
+  "notional_cost_usd": 6.33,
+  "output_tokens": {
+    "mean": 24417,
+    "total": 146501
+  },
+  "per_world": {
+    "W-014": {
+      "max": 28,
+      "score": 0
+    }
+  },
+  "score": 0,
+  "seconds": {
+    "max": 0,
+    "mean": 0.0,
+    "total": 0
+  },
+  "stopped": {
+    "finished": 6
+  },
+  "turns": {
+    "mean": 53.7,
+    "total": 322
+  },
+  "verdict_when_placed": {
+    "got": 0,
+    "of": 0
+  }
+}

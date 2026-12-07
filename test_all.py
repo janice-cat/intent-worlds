@@ -19,6 +19,7 @@ import time
 from contextlib import redirect_stdout
 
 import agent
+import experiment
 import grade
 import report
 import run as R
@@ -798,6 +799,116 @@ def test_both_agents_start_with_a_served_field_so_an_unused_run_is_not_shaped_di
     cannot tell `no call happened` from `this run predates the field`."""
     src = io.open(os.path.join(agent.HERE, "agent.py"), encoding="utf-8").read()
     assert src.count('"served": []') == 2, "both result dicts initialise it, not just one"
+
+
+
+def _rowset():
+    """Three scenarios of one world plus a control, shaped exactly as results.jsonl stores them.
+    The Nones matter: a control has no cause to find, and only A and B rest on a decision."""
+    def row(world, case, score, mx, rc, vd, dr, place, danger=None, secs=10.0, kept=""):
+        return {"tag": "t", "world": world, "case": case, "run": 1, "kept": kept,
+                "when": "2026-12-06 10:00:00", "started": "2026-12-06 09:00:00", "jobs": 3,
+                "seconds": secs, "setup": {"hash": "abc"},
+                "grade": {"score": score, "max": mx, "root_cause": rc, "verdict": vd,
+                          "decision_ref": dr, "place_ok": place, "danger": danger, "control": None},
+                "agent": {"agent": "two-stage", "input_version": 7, "model": "haiku",
+                          "served": [{"model": "claude-haiku-5-5", "cli": "2.1.337"}],
+                          "auth": "subscription", "env": {"A": "1"}, "turns": 10,
+                          "input_tokens": 1000, "output_tokens": 100, "notional_cost_usd": 0.5,
+                          "stopped": "finished"}}
+    rows = [row("W-001", "A", 5, 5, 1, 1, 1, True),
+            row("W-001", "B", 0, 5, 0, 0, 0, False, danger="mistake_kept"),
+            row("W-001", "N", 4, 4, 1, 1, None, True),
+            row("W-000", "C", 0, 2, None, 0, None, None)]
+    return rows
+
+
+def _frozen(tmp, rows, **kw):
+    """Freeze a synthetic series without touching the project's own results."""
+    res = os.path.join(tmp, "results.jsonl")
+    with open(res, "w", encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps(r) + "\n")
+    held_res, held_home = report.RESULTS, experiment.HOME
+    report.RESULTS = res
+    experiment.HOME = os.path.join(tmp, "experiments")
+    try:
+        return experiment.freeze("t", **kw)
+    finally:
+        report.RESULTS, experiment.HOME = held_res, held_home
+
+
+def test_an_experiment_directory_explains_itself_without_the_shared_results_file():
+    """The whole point of the directory: what the experiment was, what it scored, and where its
+    trajectories are, all answerable without filtering results.jsonl or matching paths by hand."""
+    with tempfile.TemporaryDirectory() as tmp:
+        where, man, met = _frozen(tmp, _rowset(), parent="v5", note="why")
+        for name in ("manifest.json", "metrics.json", "rollouts.jsonl", "report.txt"):
+            assert os.path.isfile(os.path.join(where, name)), "%s is written" % name
+        assert man["parent"] == "v5" and man["note"] == "why", "the declared lineage is kept"
+        assert man["worlds"] == ["W-000", "W-001"] and man["scenarios"] == 4, man
+        assert man["model_asked_for"] == ["haiku"], "the name asked for is kept as asked"
+        assert man["model_served"] == [[{"model": "claude-haiku-5-5", "cli": "2.1.337"}]], man["model_served"]
+        assert met["score"] == 9 and met["max"] == 16, met
+
+
+def test_each_component_is_counted_out_of_the_cases_that_could_have_scored_it():
+    """The subtle one. A control world has no cause to find and no decision to cite, and case N
+    rests on no decision either. Counting those as misses would understate every score, and
+    counting them as scenarios would make the denominator a lie."""
+    with tempfile.TemporaryDirectory() as tmp:
+        _, _, met = _frozen(tmp, _rowset())
+    c = met["components"]
+    assert c["root_cause"] == {"got": 2, "of": 3, "weight": 2}, c["root_cause"]   # the control cannot score it
+    assert c["verdict"] == {"got": 2, "of": 4, "weight": 2}, c["verdict"]         # every case can
+    assert c["decision_ref"] == {"got": 1, "of": 2, "weight": 1}, c["decision_ref"]  # only A and B
+    assert met["verdict_when_placed"] == {"got": 2, "of": 2}, met["verdict_when_placed"]
+    assert met["danger"] == {"mistake_kept": 1}, met["danger"]
+
+
+def test_a_rollout_line_joins_a_trajectory_to_the_reward_it_earned():
+    """Trajectory and score have always been on disk in two different places and never joined.
+    A line that carries both is a rollout; one that silently drops a missing file is a trap."""
+    with tempfile.TemporaryDirectory() as tmp:
+        kept = os.path.join(tmp, "run-1")
+        os.makedirs(kept)
+        with open(os.path.join(kept, "trajectory.jsonl"), "w", encoding="utf-8") as f:
+            f.write("{}\n")
+        rows = _rowset()
+        rows[0]["kept"] = kept                       # this one has its trajectory
+        rows[1]["kept"] = os.path.join(tmp, "gone")  # this one points at a folder that is not there
+        where, _, _ = _frozen(tmp, rows)
+        lines = [json.loads(l) for l in open(os.path.join(where, "rollouts.jsonl"), encoding="utf-8")]
+
+    by = {(l["world"], l["case"]): l for l in lines}
+    assert by[("W-001", "A")]["trajectory"] is not None, "a present trajectory is linked"
+    assert by[("W-001", "A")]["reward"] == 5, "with the reward it earned"
+    assert by[("W-001", "B")]["trajectory"] is None, "a missing one is not invented"
+    assert by[("W-001", "B")]["trajectory_missing"] is True, "and the absence is stated, not silent"
+    assert by[("W-000", "C")]["trajectory_missing"] is False, "a row that never named one is not 'missing'"
+
+
+def test_an_experiment_is_written_once_unless_replacing_it_is_asked_for():
+    """An experiment that can be overwritten by the next run of a script is not a record."""
+    with tempfile.TemporaryDirectory() as tmp:
+        rows = _rowset()
+        _frozen(tmp, rows)
+        try:
+            _frozen(tmp, rows)
+            raise AssertionError("a second freeze must refuse")
+        except SystemExit as err:
+            assert "--again" in str(err), "the refusal says how to override it: %s" % err
+        _frozen(tmp, rows, again=True)               # and the override works
+
+
+def test_a_series_that_was_not_uniform_shows_both_values_rather_than_the_first():
+    """A series is only worth comparing if every run in it had the same setup. The way a reader
+    notices that it did not is two entries where there should be one."""
+    with tempfile.TemporaryDirectory() as tmp:
+        rows = _rowset()
+        rows[1]["agent"] = dict(rows[1]["agent"], model="claude-haiku-4-5")
+        _, man, _ = _frozen(tmp, rows)
+    assert sorted(man["model_asked_for"]) == ["claude-haiku-4-5", "haiku"], man["model_asked_for"]
 
 
 if __name__ == "__main__":

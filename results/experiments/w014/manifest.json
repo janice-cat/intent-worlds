@@ -1,0 +1,65 @@
+{
+  "agent": [
+    "baseline"
+  ],
+  "auth": [
+    "subscription"
+  ],
+  "cases": [
+    "A",
+    "B",
+    "HA",
+    "HB",
+    "HN",
+    "N"
+  ],
+  "code_at_materialization": {
+    "git": {
+      "branch": "parallel-cases",
+      "commit": "63c0d756b1f97d33e7f55622e5df88e7df85419a",
+      "dirty": true
+    },
+    "module_sha256": {
+      "agent.py": "2bdb16ad2d29fb08",
+      "grade.py": "430452e29bbc67d1",
+      "report.py": "d681bb1af50612af",
+      "run.py": "9b5d67f047e46f02",
+      "scenario.py": "38cbbb950ade08f6",
+      "store.py": "223c2f8b56f40dd9",
+      "world.py": "0eb7a19e8dab2d01"
+    }
+  },
+  "env": [],
+  "first_started": null,
+  "input_version": [
+    3
+  ],
+  "jobs": [],
+  "last_finished": "2026-12-01 20:11:25",
+  "model_asked_for": [
+    "claude-haiku-4-5"
+  ],
+  "model_served": [],
+  "note": null,
+  "parent": null,
+  "runs_per_scenario": [
+    1
+  ],
+  "scenarios": 6,
+  "setup_fingerprints": [
+    {
+      "agent.py": "a1d00c643aaa",
+      "decisions.json": "d141e734591b",
+      "grade.py": "430452e29bbc",
+      "input_version": 3,
+      "scenario.py": "38cbbb950ade",
+      "store.py": "223c2f8b56f4",
+      "world.py": "0eb7a19e8dab",
+      "worlds.json": "752aad5b60cd"
+    }
+  ],
+  "tag": "w014",
+  "worlds": [
+    "W-014"
+  ]
+}
