@@ -1,0 +1,63 @@
+diff --git a/socialNetwork/config/jaeger-config.yml b/socialNetwork/config/jaeger-config.yml
+index 2a38be6..6625112 100644
+--- a/socialNetwork/config/jaeger-config.yml
++++ b/socialNetwork/config/jaeger-config.yml
+@@ -6,4 +6,4 @@ reporter:
+   bufferFlushInterval: 10
+ sampler:
+   type: "probabilistic"
+-  param: 0.1
+\ No newline at end of file
++  param: 1.0
+\ No newline at end of file
+diff --git a/socialNetwork/docker-compose.yml b/socialNetwork/docker-compose.yml
+index 23ad783..9ea245c 100644
+--- a/socialNetwork/docker-compose.yml
++++ b/socialNetwork/docker-compose.yml
+@@ -250,7 +250,7 @@ services:
+     image: yg397/openresty-thrift:xenial
+     hostname: nginx-thrift
+     ports:
+-      - 8080:8080
++      - 127.0.0.1:8080:8080
+     depends_on:
+       jaeger-agent:
+         condition: service_started
+@@ -267,7 +267,7 @@ services:
+     image: yg397/media-frontend:xenial
+     hostname: media-frontend
+     ports:
+-      - 8081:8080
++      - 127.0.0.1:8081:8080
+     restart: always
+     depends_on:
+       jaeger-agent:
+@@ -277,13 +277,13 @@ services:
+       - ./media-frontend/conf/nginx.conf:/usr/local/openresty/nginx/conf/nginx.conf
+ 
+   jaeger-agent:
+-    image: jaegertracing/all-in-one:latest
++    image: jaegertracing/all-in-one:1.47
+     ports:
+       #      - 5775:5775/udp
+       #      - 6831:6831/udp
+       #      - 6832:6832/udp
+       #      - 5778:5778
+-      - 16686:16686
++      - 127.0.0.1:16686:16686
+       #      - 14268:14268
+       #      - 9411:9411
+     restart: always
+diff --git a/socialNetwork/nginx-web-server/jaeger-config.json b/socialNetwork/nginx-web-server/jaeger-config.json
+index 55db25d..47a1a92 100644
+--- a/socialNetwork/nginx-web-server/jaeger-config.json
++++ b/socialNetwork/nginx-web-server/jaeger-config.json
+@@ -9,6 +9,6 @@
+   },
+   "sampler": {
+     "type": "probabilistic",
+-    "param": 0.2
++    "param": 1.0
+   }
+ }
+\ No newline at end of file

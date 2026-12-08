@@ -19,3 +19,8 @@ scenarios-v1/
 worlds_private.json
 # recipes and probes of the held-out worlds: they show what the hidden worlds change
 world_private.py
+# other key files, such as .env.haiku; the template stays in git
+.env.*
+!.env.example
+# node lists of one testbed experiment
+cluster/nodes*.txt
